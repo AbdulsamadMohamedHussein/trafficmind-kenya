@@ -30,12 +30,13 @@ from ml_training.config import (
 )
 from ml_training.evaluation.metrics import evaluate
 from ml_training.feature_engineering.build import (
-    FEATURE_COLUMNS,
     build_supervised,
     chronological_split,
     encode_sensor_ids,
+    feature_columns,
     select_sensors,
 )
+from ml_training.preprocessing.adjacency import load_adjacency
 from ml_training.preprocessing.metr_la import (
     compute_md5,
     load_speed_frame,
@@ -127,8 +128,10 @@ def train_one_horizon(
     validation_fraction: float,
     seed: int,
     plot_dir: Path | None = None,
+    neighbour_lookup: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
-    dataset = build_supervised(frame, horizon_steps, sensors)
+    dataset = build_supervised(frame, horizon_steps, sensors, neighbour_lookup=neighbour_lookup)
+    features = feature_columns(neighbour_lookup is not None)
     if dataset.empty:
         raise RuntimeError(f"No usable rows for horizon {horizon_steps}.")
     train, validation, test = chronological_split(dataset, train_fraction, validation_fraction)
@@ -157,19 +160,19 @@ def train_one_horizon(
             model = profile
         elif model_name == "ridge":
             model = build_ridge()
-            model.fit(train[FEATURE_COLUMNS], train["target"])
-            validation_predictions = model.predict(validation[FEATURE_COLUMNS])
-            test_predictions = model.predict(test[FEATURE_COLUMNS])
+            model.fit(train[features], train["target"])
+            validation_predictions = model.predict(validation[features])
+            test_predictions = model.predict(test[features])
         elif model_name == "random-forest":
             model = build_random_forest(random_state=seed)
-            model.fit(train[FEATURE_COLUMNS], train["target"])
-            validation_predictions = model.predict(validation[FEATURE_COLUMNS])
-            test_predictions = model.predict(test[FEATURE_COLUMNS])
+            model.fit(train[features], train["target"])
+            validation_predictions = model.predict(validation[features])
+            test_predictions = model.predict(test[features])
         elif model_name == "gradient-boosting":
             model = build_gradient_boosting(random_state=seed)
-            model.fit(train[FEATURE_COLUMNS], train["target"])
-            validation_predictions = model.predict(validation[FEATURE_COLUMNS])
-            test_predictions = model.predict(test[FEATURE_COLUMNS])
+            model.fit(train[features], train["target"])
+            validation_predictions = model.predict(validation[features])
+            test_predictions = model.predict(test[features])
         else:
             raise ValueError(f"Unknown model: {model_name}")
 
@@ -180,7 +183,7 @@ def train_one_horizon(
             joblib.dump(
                 {
                     "model": model,
-                    "features": FEATURE_COLUMNS,
+                    "features": features,
                     "sensor_mapping": sensor_mapping,
                     "horizon_steps": horizon_steps,
                     "dataset": dataset_name,
@@ -273,6 +276,7 @@ def main() -> None:
     parser.add_argument("--validation-fraction", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--plots", action="store_true", help="Write evaluation charts to data/metadata/figures")
+    parser.add_argument("--no-neighbours", action="store_true", help="Disable sensor graph features (A/B comparison)")
     parser.add_argument("--register-db", action="store_true", help="Insert metrics into the model_experiments table")
     args = parser.parse_args()
 
@@ -312,6 +316,16 @@ def main() -> None:
     sensors = select_sensors(frame, args.sensors)
     print(f"Using {len(sensors)} sensors with the highest coverage")
 
+    neighbour_lookup = None
+    adjacency_path = None if args.no_neighbours else dataset_config.get("adjacency")
+    if adjacency_path:
+        adjacency_path = Path(adjacency_path)
+        if adjacency_path.exists():
+            neighbour_lookup = load_adjacency(adjacency_path)
+            print(f"Loaded sensor graph for {len(neighbour_lookup)} sensors from {adjacency_path.name}")
+        else:
+            print(f"Adjacency file {adjacency_path} is missing; training without neighbour features.")
+
     horizons = [int(value) for value in args.horizons.split(",") if value.strip()]
     models = [value.strip() for value in args.models.split(",") if value.strip()]
 
@@ -327,6 +341,7 @@ def main() -> None:
             validation_fraction=args.validation_fraction,
             seed=args.seed,
             plot_dir=FIGURES_DIR if args.plots else None,
+            neighbour_lookup=neighbour_lookup,
         )
         for horizon in horizons
     ]
@@ -346,6 +361,7 @@ def main() -> None:
             "train_fraction": args.train_fraction,
             "validation_fraction": args.validation_fraction,
             "seed": args.seed,
+            "neighbour_features": neighbour_lookup is not None,
         },
         "experiments": experiments,
     }

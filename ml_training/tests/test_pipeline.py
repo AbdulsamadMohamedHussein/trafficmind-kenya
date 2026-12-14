@@ -1,14 +1,19 @@
+import pickle
+
 import numpy as np
 import pandas as pd
 
 from ml_training.evaluation.metrics import mae, mape, rmse, wape
 from ml_training.feature_engineering.build import (
     FEATURE_COLUMNS,
+    NEIGHBOUR_FEATURE_COLUMNS,
     build_supervised,
     chronological_split,
     encode_sensor_ids,
+    feature_columns,
     select_sensors,
 )
+from ml_training.preprocessing.adjacency import load_adjacency
 from ml_training.training.baselines import build_gradient_boosting, build_ridge
 
 
@@ -96,3 +101,36 @@ def test_learned_models_train_on_all_feature_columns():
         predictions = model.predict(validation[FEATURE_COLUMNS])
         assert len(predictions) == len(validation)
         assert np.isfinite(predictions).all()
+
+
+def test_load_adjacency_excludes_self_loops(tmp_path):
+    payload = (
+        ["a", "b", "c"],
+        {"a": 0, "b": 1, "c": 2},
+        np.array([[1, 1, 0], [1, 1, 1], [0, 1, 1]], dtype="float32"),
+    )
+    path = tmp_path / "adj.pkl"
+    with path.open("wb") as handle:
+        pickle.dump(payload, handle)
+    assert load_adjacency(path) == {"a": ["b"], "b": ["a", "c"], "c": ["b"]}
+
+
+def test_neighbour_features_use_current_neighbour_speed():
+    frame = make_frame()
+    dataset = build_supervised(frame, horizon_steps=1, sensors=["S1"], neighbour_lookup={"S1": ["S2"]})
+    assert set(NEIGHBOUR_FEATURE_COLUMNS).issubset(dataset.columns)
+    row = dataset.iloc[0]
+    assert row["neighbour_speed_mean"] == frame.loc[row["timestamp"], "S2"]
+    assert row["neighbour_speed_std"] == 0.0
+
+
+def test_neighbour_features_fall_back_to_own_speed():
+    dataset = build_supervised(make_frame(), horizon_steps=1, sensors=["S1"], neighbour_lookup={"S1": []})
+    row = dataset.iloc[0]
+    assert row["neighbour_speed_mean"] == row["speed_t"]
+    assert row["neighbour_speed_std"] == 0.0
+
+
+def test_feature_columns_toggle():
+    assert NEIGHBOUR_FEATURE_COLUMNS[0] not in feature_columns(False)
+    assert NEIGHBOUR_FEATURE_COLUMNS[0] in feature_columns(True)

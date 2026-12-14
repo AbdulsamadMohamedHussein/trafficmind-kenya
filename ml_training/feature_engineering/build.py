@@ -25,6 +25,12 @@ FEATURE_COLUMNS = [
     "dow_cos",
 ]
 
+NEIGHBOUR_FEATURE_COLUMNS = ["neighbour_speed_mean", "neighbour_speed_std"]
+
+
+def feature_columns(include_neighbours: bool = False) -> list[str]:
+    return [*FEATURE_COLUMNS, *NEIGHBOUR_FEATURE_COLUMNS] if include_neighbours else list(FEATURE_COLUMNS)
+
 TARGET_COLUMN = "target"
 TIMESTAMP_COLUMN = "timestamp"
 
@@ -43,6 +49,7 @@ def build_supervised(
     horizon_steps: int,
     sensors: Sequence[str],
     lags: Sequence[int] = (1, 2, 3),
+    neighbour_lookup: dict[str, list[str]] | None = None,
 ) -> pd.DataFrame:
     """Build one row per (sensor, timestamp) with past-only features and a future target."""
     if horizon_steps < 1:
@@ -56,6 +63,15 @@ def build_supervised(
             block[f"speed_t_{lag}"] = series.shift(lag)
         block["speed_mean_6"] = series.shift(1).rolling(6, min_periods=3).mean()
         block["speed_mean_12"] = series.shift(1).rolling(12, min_periods=6).mean()
+        if neighbour_lookup is not None:
+            neighbours = [name for name in neighbour_lookup.get(sensor, []) if name in frame.columns]
+            if neighbours:
+                neighbour_speeds = frame[neighbours].astype("float64").replace(0.0, np.nan)
+                block["neighbour_speed_mean"] = neighbour_speeds.mean(axis=1)
+                block["neighbour_speed_std"] = neighbour_speeds.std(axis=1, ddof=0)
+            else:
+                block["neighbour_speed_mean"] = series
+                block["neighbour_speed_std"] = 0.0
         block["target"] = series.shift(-horizon_steps)
         block["sensor_id"] = sensor
         block["target_timestamp"] = block.index + pd.Timedelta(minutes=5 * horizon_steps)
@@ -77,7 +93,7 @@ def build_supervised(
     dataset["dow_sin"] = np.sin(2 * np.pi * day_fraction)
     dataset["dow_cos"] = np.cos(2 * np.pi * day_fraction)
 
-    required = [*FEATURE_COLUMNS, TARGET_COLUMN]
+    required = [*feature_columns(neighbour_lookup is not None), TARGET_COLUMN]
     dataset = dataset.dropna(subset=required)
     dataset = dataset.reset_index().sort_values([TIMESTAMP_COLUMN, "sensor_id"]).reset_index(drop=True)
     return dataset
