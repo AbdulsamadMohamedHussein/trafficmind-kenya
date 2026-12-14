@@ -202,10 +202,15 @@ export default function App() {
             </div>
           )}
           {route && <div className="notice"><strong>Routing data limitation</strong><p>{route.traffic_note}</p><small>{routeWeather ? "Journey weather is sampled along the route with Open-Meteo, not measured at every road segment." : "Weather shown is measured at the journey origin only."}</small></div>}
-          <div className="notice"><strong>Next development milestone</strong><p>Add Google Places autocomplete for origin and destination, then connect real traffic observations and train the first forecasting model.</p></div>
+          <div className="notice"><strong>Next development milestone</strong><p>Add Google Places autocomplete once the browser key exists, and connect a licensed Kenyan traffic source. Forecasting models are validated on public benchmark data only and are not served as Kenya predictions.</p></div>
         </section>
       </main>
-      <footer>TRAFFICMIND AI KENYA · INTELLIGENT MOBILITY · BUILT FOR KENYA</footer>
+      <footer>
+        TRAFFICMIND AI KENYA · INTELLIGENT MOBILITY · BUILT FOR KENYA
+        <span className="footer-attribution">
+          Road network data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> (ODbL)
+        </span>
+      </footer>
     </div>
   );
 }
