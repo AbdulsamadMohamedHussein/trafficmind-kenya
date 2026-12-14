@@ -4,23 +4,22 @@
   "license": "CC BY 4.0",
   "citation": "Li, Y., Yu, R., Shahabi, C., Liu, Y. (2018). Diffusion Convolutional Recurrent Neural Network. ICLR.",
   "region": "Los Angeles, United States",
-  "retrieved_at_utc": "2026-12-14T12:53:14.064121+00:00",
+  "retrieved_at_utc": "2026-12-14T17:14:31.032399+00:00",
   "verification": {
-    "path": "data\\processed\\METR-LA-subset.csv",
-    "size_mb": 8.14,
-    "md5": "0bd4b54d325e726f651e29fc49b421e1",
-    "md5_matches": false,
-    "note": "Custom path supplied; not compared with the published checksum."
+    "path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\data\\raw\\METR-LA.csv",
+    "size_mb": 69.43,
+    "md5": "d3adaa79856bf610f25558fc242c7190",
+    "md5_matches": true
   },
   "quality": {
-    "rows": 4061,
+    "rows": 34272,
     "sensors": 207,
     "start": "2012-03-01T00:00:00",
-    "end": "2012-03-15T02:20:00",
+    "end": "2012-06-27T23:55:00",
     "interval_minutes": 5,
     "missing_percent": 0.0,
-    "zero_encoded_missing_percent": 6.67,
-    "sensors_above_90_percent_coverage": 176,
-    "total_values": 840627
+    "zero_encoded_missing_percent": 8.11,
+    "sensors_above_90_percent_coverage": 173,
+    "total_values": 7094304
   }
 }

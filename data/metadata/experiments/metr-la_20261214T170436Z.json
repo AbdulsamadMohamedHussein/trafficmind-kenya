@@ -1,0 +1,113 @@
+{
+  "run_id": "20261214T170436Z",
+  "created_at": "2026-12-14T17:04:37.215142+00:00",
+  "dataset": "metr-la",
+  "verification": {
+    "path": "data\\processed\\METR-LA-subset.csv",
+    "size_mb": 8.14,
+    "md5": "0bd4b54d325e726f651e29fc49b421e1",
+    "md5_matches": false,
+    "note": "Custom path supplied; not compared with the published checksum."
+  },
+  "quality": {
+    "rows": 4061,
+    "sensors": 207,
+    "start": "2012-03-01T00:00:00",
+    "end": "2012-03-15T02:20:00",
+    "interval_minutes": 5,
+    "missing_percent": 0.0,
+    "zero_encoded_missing_percent": 6.67,
+    "sensors_above_90_percent_coverage": 176,
+    "total_values": 840627
+  },
+  "config": {
+    "sensors": [
+      "767541",
+      "767542",
+      "765273",
+      "765604",
+      "773927",
+      "769359",
+      "774011",
+      "774012",
+      "716554",
+      "769831"
+    ],
+    "horizons": [
+      1
+    ],
+    "models": [
+      "persistence",
+      "ridge"
+    ],
+    "train_fraction": 0.7,
+    "validation_fraction": 0.15,
+    "seed": 42
+  },
+  "experiments": [
+    {
+      "dataset": "metr-la",
+      "horizon_steps": 1,
+      "horizon_minutes": 5,
+      "rows": {
+        "train": 26560,
+        "validation": 5690,
+        "test": 5690
+      },
+      "split": {
+        "train_end": "2012-03-11 01:00:00",
+        "validation_end": "2012-03-13 02:55:00"
+      },
+      "sensor_mapping": {
+        "716554": 0,
+        "765273": 1,
+        "765604": 2,
+        "767541": 3,
+        "767542": 4,
+        "769359": 5,
+        "769831": 6,
+        "773927": 7,
+        "774011": 8,
+        "774012": 9
+      },
+      "models": {
+        "persistence": {
+          "validation": {
+            "mae": 2.550319343320222,
+            "rmse": 3.9573054016834193,
+            "wape": 4.089517795392376,
+            "mape_speed_ge_20": 4.52752202690357,
+            "samples": 5690
+          },
+          "test": {
+            "mae": 2.8633274751025186,
+            "rmse": 4.384630393230058,
+            "wape": 4.8630596467543405,
+            "mape_speed_ge_20": 5.387110189936134,
+            "samples": 5690
+          },
+          "model_path": null,
+          "seconds": 0.0
+        },
+        "ridge": {
+          "validation": {
+            "mae": 2.2620137838637984,
+            "rmse": 3.6169206988754246,
+            "wape": 3.627210704715395,
+            "mape_speed_ge_20": 4.06568738422396,
+            "samples": 5690
+          },
+          "test": {
+            "mae": 2.604400996266378,
+            "rmse": 4.085459091587752,
+            "wape": 4.423300338169092,
+            "mape_speed_ge_20": 4.888384205277639,
+            "samples": 5690
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_ridge_h5.joblib",
+          "seconds": 0.09
+        }
+      }
+    }
+  ]
+}

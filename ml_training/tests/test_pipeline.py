@@ -3,11 +3,13 @@ import pandas as pd
 
 from ml_training.evaluation.metrics import mae, mape, rmse, wape
 from ml_training.feature_engineering.build import (
+    FEATURE_COLUMNS,
     build_supervised,
     chronological_split,
     encode_sensor_ids,
     select_sensors,
 )
+from ml_training.training.baselines import build_gradient_boosting, build_ridge
 
 
 def make_frame(periods: int = 60) -> pd.DataFrame:
@@ -77,3 +79,20 @@ def test_error_metrics():
     assert round(rmse(actual, predicted), 4) == round(2.3805, 4)
     assert round(wape(actual, predicted), 2) == 11.67
     assert mape(actual, predicted, minimum_actual=13.0) == 10.0
+
+
+def test_cyclical_time_features_stay_in_range():
+    dataset = build_supervised(make_frame(), horizon_steps=1, sensors=["S1"])
+    for column in ("hour_sin", "hour_cos", "dow_sin", "dow_cos"):
+        assert dataset[column].between(-1.0, 1.0).all()
+
+
+def test_learned_models_train_on_all_feature_columns():
+    dataset = build_supervised(make_frame(periods=240), horizon_steps=1, sensors=["S1", "S2"])
+    train, validation, _ = chronological_split(dataset)
+    train, validation, _, _ = encode_sensor_ids(train, validation, dataset.iloc[:0].copy())
+    for model in (build_ridge(), build_gradient_boosting(max_iter=10)):
+        model.fit(train[FEATURE_COLUMNS], train["target"])
+        predictions = model.predict(validation[FEATURE_COLUMNS])
+        assert len(predictions) == len(validation)
+        assert np.isfinite(predictions).all()
