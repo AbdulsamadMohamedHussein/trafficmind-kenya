@@ -1,0 +1,25 @@
+{
+  "dataset": "pems-bay",
+  "source_url": "https://zenodo.org/records/5146275/files/PEMS-BAY.csv?download=1",
+  "license": "CC BY 4.0",
+  "citation": "Li, Y., Yu, R., Shahabi, C., Liu, Y. (2018). Diffusion Convolutional Recurrent Neural Network. ICLR.",
+  "region": "San Francisco Bay Area, United States",
+  "retrieved_at_utc": "2026-12-14T17:26:35.184330+00:00",
+  "verification": {
+    "path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\data\\raw\\PEMS-BAY.csv",
+    "size_mb": 81.75,
+    "md5": "c8dea58987a5882e946217c22fdb8256",
+    "md5_matches": true
+  },
+  "quality": {
+    "rows": 52116,
+    "sensors": 325,
+    "start": "2017-01-01T00:00:00",
+    "end": "2017-06-30T23:55:00",
+    "interval_minutes": 5,
+    "missing_percent": 0.0,
+    "zero_encoded_missing_percent": 0.0,
+    "sensors_above_90_percent_coverage": 325,
+    "total_values": 16937700
+  }
+}

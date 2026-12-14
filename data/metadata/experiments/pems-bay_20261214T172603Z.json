@@ -1,0 +1,353 @@
+{
+  "run_id": "20261214T172603Z",
+  "created_at": "2026-12-14T17:26:24.547558+00:00",
+  "dataset": "pems-bay",
+  "verification": {
+    "path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\data\\raw\\PEMS-BAY.csv",
+    "size_mb": 81.75,
+    "md5": "c8dea58987a5882e946217c22fdb8256",
+    "md5_matches": true
+  },
+  "quality": {
+    "rows": 52116,
+    "sensors": 325,
+    "start": "2017-01-01T00:00:00",
+    "end": "2017-06-30T23:55:00",
+    "interval_minutes": 5,
+    "missing_percent": 0.0,
+    "zero_encoded_missing_percent": 0.0,
+    "sensors_above_90_percent_coverage": 325,
+    "total_values": 16937700
+  },
+  "config": {
+    "sensors": [
+      "400206",
+      "400149",
+      "400160",
+      "400148",
+      "400353",
+      "402362",
+      "402361",
+      "400440",
+      "402359",
+      "400400"
+    ],
+    "horizons": [
+      1,
+      3,
+      6
+    ],
+    "models": [
+      "persistence",
+      "historical-mean",
+      "ridge",
+      "gradient-boosting"
+    ],
+    "train_fraction": 0.7,
+    "validation_fraction": 0.15,
+    "seed": 42,
+    "neighbour_features": true
+  },
+  "experiments": [
+    {
+      "dataset": "pems-bay",
+      "horizon_steps": 1,
+      "horizon_minutes": 5,
+      "rows": {
+        "train": 364770,
+        "validation": 78160,
+        "test": 78158
+      },
+      "split": {
+        "train_end": "2017-05-07 17:15:00",
+        "validation_end": "2017-06-03 20:35:00"
+      },
+      "sensor_mapping": {
+        "400148": 0,
+        "400149": 1,
+        "400160": 2,
+        "400206": 3,
+        "400353": 4,
+        "400400": 5,
+        "400440": 6,
+        "402359": 7,
+        "402361": 8,
+        "402362": 9
+      },
+      "models": {
+        "persistence": {
+          "validation": {
+            "mae": 0.970825230296827,
+            "rmse": 1.7323512385528101,
+            "wape": 1.5477228079498682,
+            "mape_speed_ge_20": 1.7258038497999457,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 0.9185585608638912,
+            "rmse": 1.6142310338519492,
+            "wape": 1.473388332015974,
+            "mape_speed_ge_20": 1.664724651739392,
+            "samples": 78158
+          },
+          "model_path": null,
+          "seconds": 0.01
+        },
+        "historical-mean": {
+          "validation": {
+            "mae": 3.306557335530057,
+            "rmse": 5.721236959661563,
+            "wape": 5.2714268689011226,
+            "mape_speed_ge_20": 6.350800714632973,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 3.31881822007273,
+            "rmse": 5.807864413774066,
+            "wape": 5.323458133075691,
+            "mape_speed_ge_20": 6.79770120206077,
+            "samples": 78158
+          },
+          "model_path": null,
+          "seconds": 0.07
+        },
+        "ridge": {
+          "validation": {
+            "mae": 0.9782568226977363,
+            "rmse": 1.7094717546644318,
+            "wape": 1.5595705068964205,
+            "mape_speed_ge_20": 1.7387792602874554,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 0.920857408930644,
+            "rmse": 1.5842339202837812,
+            "wape": 1.4770757353704707,
+            "mape_speed_ge_20": 1.6741676729580954,
+            "samples": 78158
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\pems-bay_ridge_h5.joblib",
+          "seconds": 0.3
+        },
+        "gradient-boosting": {
+          "validation": {
+            "mae": 0.9654372467167163,
+            "rmse": 1.6715725656990097,
+            "wape": 1.5391331001265072,
+            "mape_speed_ge_20": 1.6930182970146423,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 0.8656879412575907,
+            "rmse": 1.4775436344605073,
+            "wape": 1.3885826839567854,
+            "mape_speed_ge_20": 1.5556901169562185,
+            "samples": 78158
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\pems-bay_gradient-boosting_h5.joblib",
+          "seconds": 4.93
+        }
+      }
+    },
+    {
+      "dataset": "pems-bay",
+      "horizon_steps": 3,
+      "horizon_minutes": 15,
+      "rows": {
+        "train": 364750,
+        "validation": 78160,
+        "test": 78158
+      },
+      "split": {
+        "train_end": "2017-05-07 17:15:00",
+        "validation_end": "2017-06-03 20:35:00"
+      },
+      "sensor_mapping": {
+        "400148": 0,
+        "400149": 1,
+        "400160": 2,
+        "400206": 3,
+        "400353": 4,
+        "400400": 5,
+        "400440": 6,
+        "402359": 7,
+        "402361": 8,
+        "402362": 9
+      },
+      "models": {
+        "persistence": {
+          "validation": {
+            "mae": 1.567262026612078,
+            "rmse": 3.20139962674337,
+            "wape": 2.498582761265485,
+            "mape_speed_ge_20": 2.890175472019948,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 1.5242572737275777,
+            "rmse": 3.1859461623125833,
+            "wape": 2.444942569670394,
+            "mape_speed_ge_20": 2.8834672937456713,
+            "samples": 78158
+          },
+          "model_path": null,
+          "seconds": 0.0
+        },
+        "historical-mean": {
+          "validation": {
+            "mae": 3.3065430186691565,
+            "rmse": 5.721242213913068,
+            "wape": 5.271404044471492,
+            "mape_speed_ge_20": 6.350774786714678,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 3.3188126420779986,
+            "rmse": 5.807871580085039,
+            "wape": 5.323449295100427,
+            "mape_speed_ge_20": 6.797689462103151,
+            "samples": 78158
+          },
+          "model_path": null,
+          "seconds": 0.05
+        },
+        "ridge": {
+          "validation": {
+            "mae": 1.600482947448926,
+            "rmse": 3.1076289290330346,
+            "wape": 2.551544690226238,
+            "mape_speed_ge_20": 2.960951301353113,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 1.5458503149244092,
+            "rmse": 3.0832837291749318,
+            "wape": 2.479578288023683,
+            "mape_speed_ge_20": 2.958070876919016,
+            "samples": 78158
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\pems-bay_ridge_h15.joblib",
+          "seconds": 0.28
+        },
+        "gradient-boosting": {
+          "validation": {
+            "mae": 1.5261375831673036,
+            "rmse": 2.8877283664373983,
+            "wape": 2.4330207660706744,
+            "mape_speed_ge_20": 2.749921438525832,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 1.363759593348077,
+            "rmse": 2.65411088609191,
+            "wape": 2.1875007205437313,
+            "mape_speed_ge_20": 2.5605187651635184,
+            "samples": 78158
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\pems-bay_gradient-boosting_h15.joblib",
+          "seconds": 4.39
+        }
+      }
+    },
+    {
+      "dataset": "pems-bay",
+      "horizon_steps": 6,
+      "horizon_minutes": 30,
+      "rows": {
+        "train": 364730,
+        "validation": 78160,
+        "test": 78148
+      },
+      "split": {
+        "train_end": "2017-05-07 17:20:00",
+        "validation_end": "2017-06-03 20:40:00"
+      },
+      "sensor_mapping": {
+        "400148": 0,
+        "400149": 1,
+        "400160": 2,
+        "400206": 3,
+        "400353": 4,
+        "400400": 5,
+        "400440": 6,
+        "402359": 7,
+        "402361": 8,
+        "402362": 9
+      },
+      "models": {
+        "persistence": {
+          "validation": {
+            "mae": 2.1342924769703173,
+            "rmse": 4.646436283667096,
+            "wape": 3.4025544772129956,
+            "mape_speed_ge_20": 4.035727182297935,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 2.0735924143932025,
+            "rmse": 4.637794399722607,
+            "wape": 3.3261083343442173,
+            "mape_speed_ge_20": 4.024339082963448,
+            "samples": 78148
+          },
+          "model_path": null,
+          "seconds": 0.0
+        },
+        "historical-mean": {
+          "validation": {
+            "mae": 3.3066437716604717,
+            "rmse": 5.721291723077944,
+            "wape": 5.2715528406785825,
+            "mape_speed_ge_20": 6.350917583746965,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 3.3189697154327353,
+            "rmse": 5.808192229127521,
+            "wape": 5.323733225156162,
+            "mape_speed_ge_20": 6.798144738566917,
+            "samples": 78148
+          },
+          "model_path": null,
+          "seconds": 0.06
+        },
+        "ridge": {
+          "validation": {
+            "mae": 2.2033804239542163,
+            "rmse": 4.423726578691419,
+            "wape": 3.5126965996578137,
+            "mape_speed_ge_20": 4.22386865765769,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 2.1176192194717185,
+            "rmse": 4.398269002707398,
+            "wape": 3.396728733169824,
+            "mape_speed_ge_20": 4.208416677472662,
+            "samples": 78148
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\pems-bay_ridge_h30.joblib",
+          "seconds": 0.25
+        },
+        "gradient-boosting": {
+          "validation": {
+            "mae": 1.898724278101352,
+            "rmse": 3.747533761910769,
+            "wape": 3.0270044350330236,
+            "mape_speed_ge_20": 3.5082539532244597,
+            "samples": 78160
+          },
+          "test": {
+            "mae": 1.7055126759726293,
+            "rmse": 3.47187298610918,
+            "wape": 2.7356967003287793,
+            "mape_speed_ge_20": 3.2679882805663674,
+            "samples": 78148
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\pems-bay_gradient-boosting_h30.joblib",
+          "seconds": 4.47
+        }
+      }
+    }
+  ]
+}
