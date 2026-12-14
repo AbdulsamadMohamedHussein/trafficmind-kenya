@@ -1,0 +1,408 @@
+{
+  "run_id": "20261214T125314Z",
+  "created_at": "2026-12-14T12:53:29.810965+00:00",
+  "dataset": "metr-la",
+  "verification": {
+    "path": "data\\processed\\METR-LA-subset.csv",
+    "size_mb": 8.14,
+    "md5": "0bd4b54d325e726f651e29fc49b421e1",
+    "md5_matches": false,
+    "note": "Custom path supplied; not compared with the published checksum."
+  },
+  "quality": {
+    "rows": 4061,
+    "sensors": 207,
+    "start": "2012-03-01T00:00:00",
+    "end": "2012-03-15T02:20:00",
+    "interval_minutes": 5,
+    "missing_percent": 0.0,
+    "zero_encoded_missing_percent": 6.67,
+    "sensors_above_90_percent_coverage": 176,
+    "total_values": 840627
+  },
+  "config": {
+    "sensors": [
+      "767541",
+      "767542",
+      "765273",
+      "765604",
+      "773927",
+      "769359",
+      "774011",
+      "774012",
+      "716554",
+      "769831"
+    ],
+    "horizons": [
+      1,
+      3,
+      6
+    ],
+    "models": [
+      "persistence",
+      "historical-mean",
+      "ridge",
+      "random-forest",
+      "gradient-boosting"
+    ],
+    "train_fraction": 0.7,
+    "validation_fraction": 0.15,
+    "seed": 42
+  },
+  "experiments": [
+    {
+      "dataset": "metr-la",
+      "horizon_steps": 1,
+      "horizon_minutes": 5,
+      "rows": {
+        "train": 26560,
+        "validation": 5690,
+        "test": 5690
+      },
+      "split": {
+        "train_end": "2012-03-11 01:00:00",
+        "validation_end": "2012-03-13 02:55:00"
+      },
+      "sensor_mapping": {
+        "716554": 0,
+        "765273": 1,
+        "765604": 2,
+        "767541": 3,
+        "767542": 4,
+        "769359": 5,
+        "769831": 6,
+        "773927": 7,
+        "774011": 8,
+        "774012": 9
+      },
+      "models": {
+        "persistence": {
+          "validation": {
+            "mae": 2.550319343320222,
+            "rmse": 3.9573054016834193,
+            "wape": 4.089517795392376,
+            "mape_speed_ge_20": 4.52752202690357,
+            "samples": 5690
+          },
+          "test": {
+            "mae": 2.8633274751025186,
+            "rmse": 4.384630393230058,
+            "wape": 4.8630596467543405,
+            "mape_speed_ge_20": 5.387110189936134,
+            "samples": 5690
+          },
+          "model_path": null,
+          "seconds": 0.0
+        },
+        "historical-mean": {
+          "validation": {
+            "mae": 3.5423017267832737,
+            "rmse": 6.295282235137324,
+            "wape": 5.680192947707418,
+            "mape_speed_ge_20": 6.614667252816095,
+            "samples": 5690
+          },
+          "test": {
+            "mae": 3.770604966942841,
+            "rmse": 6.382815813025263,
+            "wape": 6.403974752463368,
+            "mape_speed_ge_20": 7.240031916954109,
+            "samples": 5690
+          },
+          "model_path": null,
+          "seconds": 0.01
+        },
+        "ridge": {
+          "validation": {
+            "mae": 2.2620137838637984,
+            "rmse": 3.6169206988754246,
+            "wape": 3.627210704715395,
+            "mape_speed_ge_20": 4.06568738422396,
+            "samples": 5690
+          },
+          "test": {
+            "mae": 2.604400996266378,
+            "rmse": 4.085459091587752,
+            "wape": 4.423300338169092,
+            "mape_speed_ge_20": 4.888384205277639,
+            "samples": 5690
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_ridge_h5.joblib",
+          "seconds": 0.06
+        },
+        "random-forest": {
+          "validation": {
+            "mae": 2.132974658069387,
+            "rmse": 3.370236585597391,
+            "wape": 3.4202923818707336,
+            "mape_speed_ge_20": 3.8321928052000325,
+            "samples": 5690
+          },
+          "test": {
+            "mae": 2.398491389274904,
+            "rmse": 3.7036830950939237,
+            "wape": 4.073584593342025,
+            "mape_speed_ge_20": 4.533289318310014,
+            "samples": 5690
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_random-forest_h5.joblib",
+          "seconds": 2.56
+        },
+        "gradient-boosting": {
+          "validation": {
+            "mae": 2.07886907007313,
+            "rmse": 3.3102194782708176,
+            "wape": 3.3335323588483616,
+            "mape_speed_ge_20": 3.758972032460056,
+            "samples": 5690
+          },
+          "test": {
+            "mae": 2.3828672207764092,
+            "rmse": 3.6764277057796533,
+            "wape": 4.047048591435223,
+            "mape_speed_ge_20": 4.493733096493006,
+            "samples": 5690
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_gradient-boosting_h5.joblib",
+          "seconds": 0.51
+        }
+      }
+    },
+    {
+      "dataset": "metr-la",
+      "horizon_steps": 3,
+      "horizon_minutes": 15,
+      "rows": {
+        "train": 26420,
+        "validation": 5660,
+        "test": 5660
+      },
+      "split": {
+        "train_end": "2012-03-11 01:15:00",
+        "validation_end": "2012-03-13 03:10:00"
+      },
+      "sensor_mapping": {
+        "716554": 0,
+        "765273": 1,
+        "765604": 2,
+        "767541": 3,
+        "767542": 4,
+        "769359": 5,
+        "769831": 6,
+        "773927": 7,
+        "774011": 8,
+        "774012": 9
+      },
+      "models": {
+        "persistence": {
+          "validation": {
+            "mae": 2.8901695271748276,
+            "rmse": 4.979613413935149,
+            "wape": 4.639000393671271,
+            "mape_speed_ge_20": 5.248604668303863,
+            "samples": 5660
+          },
+          "test": {
+            "mae": 3.3521778422794317,
+            "rmse": 5.681220779389119,
+            "wape": 5.691821956596468,
+            "mape_speed_ge_20": 6.413260308318224,
+            "samples": 5660
+          },
+          "model_path": null,
+          "seconds": 0.0
+        },
+        "historical-mean": {
+          "validation": {
+            "mae": 3.5586503028773344,
+            "rmse": 6.305136762279621,
+            "wape": 5.711976408568551,
+            "mape_speed_ge_20": 6.652210081229143,
+            "samples": 5660
+          },
+          "test": {
+            "mae": 3.8476711046609458,
+            "rmse": 6.5814679155392595,
+            "wape": 6.5331434982516035,
+            "mape_speed_ge_20": 7.372703431850722,
+            "samples": 5660
+          },
+          "model_path": null,
+          "seconds": 0.01
+        },
+        "ridge": {
+          "validation": {
+            "mae": 2.5589235554221696,
+            "rmse": 4.501601590516326,
+            "wape": 4.107318712401628,
+            "mape_speed_ge_20": 4.713638379235833,
+            "samples": 5660
+          },
+          "test": {
+            "mae": 3.1438410576355813,
+            "rmse": 5.355431429793771,
+            "wape": 5.338077035832884,
+            "mape_speed_ge_20": 5.968636394365078,
+            "samples": 5660
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_ridge_h15.joblib",
+          "seconds": 0.02
+        },
+        "random-forest": {
+          "validation": {
+            "mae": 2.4218810511154607,
+            "rmse": 4.252050293519132,
+            "wape": 3.8873522967810312,
+            "mape_speed_ge_20": 4.498592551655802,
+            "samples": 5660
+          },
+          "test": {
+            "mae": 2.816618537261699,
+            "rmse": 4.6972089538833535,
+            "wape": 4.7824703783739135,
+            "mape_speed_ge_20": 5.387481403661066,
+            "samples": 5660
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_random-forest_h15.joblib",
+          "seconds": 2.45
+        },
+        "gradient-boosting": {
+          "validation": {
+            "mae": 2.3365940135302985,
+            "rmse": 4.061108929528531,
+            "wape": 3.7504583889280294,
+            "mape_speed_ge_20": 4.350530814460302,
+            "samples": 5660
+          },
+          "test": {
+            "mae": 2.782021246326849,
+            "rmse": 4.570151572984684,
+            "wape": 4.7237259950365935,
+            "mape_speed_ge_20": 5.264517153549783,
+            "samples": 5660
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_gradient-boosting_h15.joblib",
+          "seconds": 0.8
+        }
+      }
+    },
+    {
+      "dataset": "metr-la",
+      "horizon_steps": 6,
+      "horizon_minutes": 30,
+      "rows": {
+        "train": 26350,
+        "validation": 5650,
+        "test": 5640
+      },
+      "split": {
+        "train_end": "2012-03-11 01:15:00",
+        "validation_end": "2012-03-13 03:20:00"
+      },
+      "sensor_mapping": {
+        "716554": 0,
+        "765273": 1,
+        "765604": 2,
+        "767541": 3,
+        "767542": 4,
+        "769359": 5,
+        "769831": 6,
+        "773927": 7,
+        "774011": 8,
+        "774012": 9
+      },
+      "models": {
+        "persistence": {
+          "validation": {
+            "mae": 3.1270136255092003,
+            "rmse": 5.725971679781427,
+            "wape": 5.022485404953817,
+            "mape_speed_ge_20": 5.7705525357321985,
+            "samples": 5650
+          },
+          "test": {
+            "mae": 3.914646164021164,
+            "rmse": 7.14015062525489,
+            "wape": 6.645921241480986,
+            "mape_speed_ge_20": 7.503805176248969,
+            "samples": 5640
+          },
+          "model_path": null,
+          "seconds": 0.0
+        },
+        "historical-mean": {
+          "validation": {
+            "mae": 3.5625832982160417,
+            "rmse": 6.308460765942718,
+            "wape": 5.722080157648375,
+            "mape_speed_ge_20": 6.677104600140055,
+            "samples": 5650
+          },
+          "test": {
+            "mae": 3.9816429556456154,
+            "rmse": 6.99255958679982,
+            "wape": 6.759662147277347,
+            "mape_speed_ge_20": 7.628058320200111,
+            "samples": 5640
+          },
+          "model_path": null,
+          "seconds": 0.01
+        },
+        "ridge": {
+          "validation": {
+            "mae": 2.841139963156539,
+            "rmse": 5.215664096925565,
+            "wape": 4.563326453705841,
+            "mape_speed_ge_20": 5.34481552633653,
+            "samples": 5650
+          },
+          "test": {
+            "mae": 3.793911552183549,
+            "rmse": 6.670787903311933,
+            "wape": 6.440949275235807,
+            "mape_speed_ge_20": 7.213027587140726,
+            "samples": 5640
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_ridge_h30.joblib",
+          "seconds": 0.02
+        },
+        "random-forest": {
+          "validation": {
+            "mae": 2.6346776963839997,
+            "rmse": 4.736642898164299,
+            "wape": 4.231714940062403,
+            "mape_speed_ge_20": 4.946080931121753,
+            "samples": 5650
+          },
+          "test": {
+            "mae": 3.158198709100173,
+            "rmse": 5.435376484076947,
+            "wape": 5.361695286418023,
+            "mape_speed_ge_20": 5.929511056853147,
+            "samples": 5640
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_random-forest_h30.joblib",
+          "seconds": 3.09
+        },
+        "gradient-boosting": {
+          "validation": {
+            "mae": 2.5059324588726817,
+            "rmse": 4.434590826403394,
+            "wape": 4.024929439966408,
+            "mape_speed_ge_20": 4.699377898747083,
+            "samples": 5650
+          },
+          "test": {
+            "mae": 3.0313292947433936,
+            "rmse": 5.192511604805399,
+            "wape": 5.146308224487024,
+            "mape_speed_ge_20": 5.637228169794336,
+            "samples": 5640
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_gradient-boosting_h30.joblib",
+          "seconds": 2.39
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, HTTPException
+
+from app.schemas import RouteRequest
+from app.services.geocoding import geocode
+from app.services.google_routes import compute_traffic_aware_routes, google_routes_configured
+
+router = APIRouter(tags=["journeys"])
+
+
+async def _osrm_routes(
+    client: httpx.AsyncClient, start: dict[str, Any], destination: dict[str, Any]
+) -> list[dict[str, Any]]:
+    route_url = (
+        "https://router.project-osrm.org/route/v1/driving/"
+        f"{start['longitude']},{start['latitude']};{destination['longitude']},{destination['latitude']}"
+    )
+    response = await client.get(
+        route_url,
+        params={"alternatives": "true", "overview": "full", "geometries": "geojson", "steps": "false"},
+    )
+    response.raise_for_status()
+    provider_data = response.json()
+    if provider_data.get("code") != "Ok":
+        raise HTTPException(status_code=502, detail=provider_data.get("message", "Routing provider failed."))
+    return [
+        {"name": "", "distance_m": item["distance"], "duration_s": item["duration"], "geometry": item["geometry"]}
+        for item in provider_data.get("routes", [])
+    ]
+
+
+@router.post("/routes/preview")
+async def preview_route(request: RouteRequest) -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            start = await geocode(client, request.origin)
+            await asyncio.sleep(1.1)
+            end = await geocode(client, request.destination)
+            if google_routes_configured():
+                routes = await compute_traffic_aware_routes(client, start, end, request.departure_time)
+                provider = "google"
+                source = "Google Routes API with traffic-aware routing"
+                traffic_note = "Durations are Google traffic-aware estimates for the requested departure time. They are provider estimates, not TrafficMind model predictions."
+            else:
+                routes = await _osrm_routes(client, start, end)
+                provider = "osrm"
+                source = "OpenStreetMap Nominatim and OSRM demo server"
+                traffic_note = "GOOGLE_MAPS_API_KEY is not configured, so these are OSRM routing estimates without live traffic. Add the key to the root .env to enable traffic-aware Google routing."
+    except HTTPException:
+        raise
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Routing provider error: {exc}") from exc
+    if not routes:
+        raise HTTPException(status_code=404, detail="No driving route was found.")
+    return {
+        "provider": provider,
+        "source": source,
+        "origin": start,
+        "destination": end,
+        "routes": routes,
+        "traffic_note": traffic_note,
+    }

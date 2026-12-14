@@ -1,0 +1,8 @@
+# Install when the AI modules are ready.
+matplotlib
+torch
+ultralytics
+opencv-python
+sentence-transformers
+pgvector
+xgboost

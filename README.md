@@ -1,0 +1,100 @@
+![TrafficMind AI Kenya](frontend/public/brand/trafficmind-logo.svg)
+
+# TRAFFICMIND AI KENYA
+
+Intelligent traffic analysis, route planning, weather integration and traffic prediction platform for Kenya.
+
+INITIAL PILOT: Nairobi, with architecture designed for Mombasa, Kisumu, Nakuru, Eldoret and other Kenyan cities.
+
+## TECHNOLOGY STACK
+Frontend: React, TypeScript, Vite, Google Maps JavaScript API.
+Backend: Python, FastAPI, HTTPX.
+Database: PostgreSQL, PostGIS, SQLAlchemy, Alembic (host port 5434).
+Infrastructure: Docker, Redis.
+Weather: Open-Meteo.
+Geocoding: OpenStreetMap Nominatim (interim, Google Places API planned).
+Routing: OSRM demonstration server (interim, Google Routes API planned).
+Future AI: Scikit-learn, XGBoost, PyTorch, YOLO, OpenCV, RAG and LLM APIs.
+
+## REQUIREMENTS
+Python 3.11 or newer.
+Node.js 20 or newer.
+Docker Desktop.
+VS Code.
+
+## START DATABASE
+From the project root run:
+docker compose up -d
+
+PostGIS is published on host port 5434 because port 5433 is used by another local project.
+
+## DATABASE MIGRATIONS
+The schema is managed by Alembic (backend/alembic). From the backend folder:
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic check
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate -m "describe the change"
+
+Never edit production tables by hand. Change app/models.py, generate a migration and review it before applying.
+
+## START BACKEND
+Open a PowerShell terminal:
+cd backend
+py -3.11 -m venv .venv
+.\\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --reload
+
+Backend documentation: http://localhost:8000/docs
+
+## START FRONTEND
+Open another PowerShell terminal:
+cd frontend
+npm install
+npm run dev
+
+Frontend: http://localhost:5173
+
+## ENVIRONMENT
+Copy .env.example to .env in the project root.
+The local database uses the development credentials in that file. Change them before production.
+
+For the map, create frontend/.env with VITE_GOOGLE_MAPS_API_KEY set to a browser key restricted to http://localhost:5173. The backend Google key stays in the root .env and is never exposed to the browser.
+
+## CURRENT MVP CAPABILITIES
+1. Search locations within Kenya.
+2. Calculate driving routes and available alternatives.
+3. Display a route on an interactive map.
+4. Sample current weather at the origin, along the route and at the destination with Open-Meteo.
+5. Provide API health, weather and traffic integration status.
+
+## MACHINE LEARNING PIPELINE
+Benchmark forecasting runs use METR-LA (Los Angeles) and PEMS-BAY (San Francisco Bay Area), CC BY 4.0, published on Zenodo (doi 10.5281/zenodo.5146275). These are research datasets for validating the pipeline. They are not Kenyan traffic data and must never be presented as such.
+
+backend\.venv\Scripts\python.exe -m ml_training.run_baselines --dataset metr-la --download
+backend\.venv\Scripts\python.exe -m ml_training.run_baselines --dataset metr-la --sensors 10 --horizons 1,3,6 --models persistence,historical-mean,ridge,random-forest,gradient-boosting --plots --register-db
+
+Horizons are expressed in 5-minute steps (1 = 5 min, 3 = 15 min, 6 = 30 min). Models are compared on the same chronological splits, and every learned parameter is fitted on the training window only.
+Outputs: data/metadata/<dataset>_dataset.json (provenance), data/metadata/experiments/*.json (metrics), data/metadata/figures/*.png (charts), ml_training/checkpoints/*.joblib (models, ignored by git).
+
+## IMPORTANT DATA LIMITATIONS
+OSRM route durations are routing estimates, not live traffic measurements.
+Google Routes API durations are provider traffic-aware estimates, not TrafficMind predictions.
+Open-Meteo provides real weather data sampled at a spatial grid, not at every road segment.
+METR-LA and PEMS-BAY are United States research datasets, not Kenyan observations.
+A live Kenyan traffic provider has not yet been connected.
+Machine learning, computer vision and RAG modules are scaffolds awaiting datasets, models and integrations.
+Never present simulated or missing traffic data as real observations.
+
+## API ENDPOINTS
+GET /api/v1/health
+GET /api/v1/weather
+POST /api/v1/weather/route
+POST /api/v1/routes/preview
+GET /api/v1/traffic/status
+GET /api/v1/predictions/status
+
+## DEVELOPMENT PRINCIPLE
+Build, test, document and commit each feature separately.
+Do not commit API keys, passwords, private datasets or model credentials.
