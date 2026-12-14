@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any
 
 from geoalchemy2 import Geometry
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,9 +24,14 @@ class RoadSegment(Base):
     geometry: Mapped[Any | None] = mapped_column(Geometry("LINESTRING", srid=4326, spatial_index=False))
     city: Mapped[str | None] = mapped_column(String(80), index=True)
     county: Mapped[str | None] = mapped_column(String(80), index=True)
+    osm_way_id: Mapped[int | None] = mapped_column(BigInteger)
+    data_source: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    __table_args__ = (Index("ix_road_segments_geometry", "geometry", postgresql_using="gist"),)
+    __table_args__ = (
+        Index("ix_road_segments_geometry", "geometry", postgresql_using="gist"),
+        UniqueConstraint("osm_way_id", name="uq_road_segments_osm_way_id"),
+    )
 
 
 class TrafficObservation(Base):

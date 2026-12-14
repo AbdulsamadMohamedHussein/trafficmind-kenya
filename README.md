@@ -78,6 +78,15 @@ backend\.venv\Scripts\python.exe -m ml_training.run_baselines --dataset metr-la 
 Horizons are expressed in 5-minute steps (1 = 5 min, 3 = 15 min, 6 = 30 min). Models are compared on the same chronological splits, and every learned parameter is fitted on the training window only.
 Outputs: data/metadata/<dataset>_dataset.json (provenance), data/metadata/experiments/*.json (metrics), data/metadata/figures/*.png (charts), ml_training/checkpoints/*.joblib (models, ignored by git).
 
+## ROAD NETWORK DATA
+Nairobi motorway, trunk, primary, secondary and tertiary roads are seeded from OpenStreetMap.
+Attribution is required: (c) OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).
+
+cd backend
+.\.venv\Scripts\python.exe -m app.jobs.seed_road_segments
+
+The raw Overpass response is cached in data/raw/osm/nairobi_roads.json; re-runs skip existing ways by OpenStreetMap id. Use --refresh to re-download.
+
 ## IMPORTANT DATA LIMITATIONS
 OSRM route durations are routing estimates, not live traffic measurements.
 Google Routes API durations are provider traffic-aware estimates, not TrafficMind predictions.
