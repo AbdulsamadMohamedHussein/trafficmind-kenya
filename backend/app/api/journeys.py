@@ -4,11 +4,14 @@ import asyncio
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 
-from app.schemas import RouteRequest
+from app.database import get_db
+from app.schemas import RouteRequest, RouteSegmentsRequest
 from app.services.geocoding import geocode
 from app.services.google_routes import compute_traffic_aware_routes, google_routes_configured
+from app.services.road_matching import match_route_segments
 
 router = APIRouter(tags=["journeys"])
 
@@ -66,4 +69,18 @@ async def preview_route(request: RouteRequest) -> dict[str, Any]:
         "destination": end,
         "routes": routes,
         "traffic_note": traffic_note,
+    }
+
+
+@router.post("/routes/segments")
+def route_segments(request: RouteSegmentsRequest, session: Session = Depends(get_db)) -> dict[str, Any]:
+    try:
+        segments = match_route_segments(session, request.coordinates, request.tolerance_m)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "segments": segments,
+        "matched": len(segments),
+        "source": "OpenStreetMap road segments (ODbL)",
+        "note": "Segments are matched with a geodesic buffer around the route and computed per request. Route geometry is not stored.",
     }

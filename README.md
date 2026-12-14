@@ -87,6 +87,8 @@ cd backend
 
 The raw Overpass response is cached in data/raw/osm/nairobi_roads.json; re-runs skip existing ways by OpenStreetMap id. Use --refresh to re-download.
 
+Routes are matched to these segments by POST /api/v1/routes/segments, which buffers the route geodesically (default 40 m) and returns the roads it follows. Matching happens per request and route geometry is never stored.
+
 ## IMPORTANT DATA LIMITATIONS
 OSRM route durations are routing estimates, not live traffic measurements.
 Google Routes API durations are provider traffic-aware estimates, not TrafficMind predictions.

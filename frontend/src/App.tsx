@@ -27,6 +27,21 @@ type RouteWeatherResponse = {
   };
 };
 
+type RouteSegmentsResponse = {
+  matched: number;
+  source: string;
+  note: string;
+  segments: {
+    road_segment_id: number;
+    road_name: string;
+    road_type: string | null;
+    road_class: string | null;
+    overlap_km: number;
+    segment_km: number;
+    coverage: number;
+  }[];
+};
+
 function weatherLabel(code?: number | null): string {
   if (code === undefined || code === null) return "Unknown conditions";
   if (code === 0) return "Clear sky";
@@ -50,6 +65,7 @@ export default function App() {
   const [route, setRoute] = useState<RouteResponse | null>(null);
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [routeWeather, setRouteWeather] = useState<RouteWeatherResponse | null>(null);
+  const [routeSegments, setRouteSegments] = useState<RouteSegmentsResponse | null>(null);
   const [googleRoutesConfigured, setGoogleRoutesConfigured] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -70,6 +86,7 @@ export default function App() {
     setRoute(null);
     setWeather(null);
     setRouteWeather(null);
+    setRouteSegments(null);
     try {
       const response = await fetch(`${API_BASE}/api/v1/routes/preview`, {
         method: "POST",
@@ -96,6 +113,14 @@ export default function App() {
       if (!routeWeatherLoaded) {
         const weatherResponse = await fetch(`${API_BASE}/api/v1/weather?latitude=${data.origin.latitude}&longitude=${data.origin.longitude}`);
         if (weatherResponse.ok) setWeather(await weatherResponse.json() as WeatherResponse);
+      }
+      if (geometry.length > 1) {
+        const segmentsResponse = await fetch(`${API_BASE}/api/v1/routes/segments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ coordinates: geometry })
+        });
+        if (segmentsResponse.ok) setRouteSegments(await segmentsResponse.json() as RouteSegmentsResponse);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "An unexpected error occurred.");
@@ -199,6 +224,23 @@ export default function App() {
                 ))}
               </div>
               <p className="map-disclaimer">Sampled with Open-Meteo at {routeWeather.sample_count} evenly spaced points along the route geometry.</p>
+            </div>
+          )}
+          {routeSegments && routeSegments.segments.length > 0 && (
+            <div className="road-route">
+              <p className="eyebrow">ROADS ON THIS ROUTE</p>
+              <div className="sample-list">
+                {routeSegments.segments.slice(0, 6).map((segment) => (
+                  <div className="sample-row" key={segment.road_segment_id}>
+                    <span>{(segment.road_type || "road").toUpperCase()}</span>
+                    <strong>{segment.road_name}</strong>
+                    <small>
+                      {segment.overlap_km.toFixed(2)} km matched · {Math.round(segment.coverage * 100)}% of the segment
+                    </small>
+                  </div>
+                ))}
+              </div>
+              <p className="map-disclaimer">Matched against OpenStreetMap road segments within a 40 m buffer. Route geometry is not stored.</p>
             </div>
           )}
           {route && <div className="notice"><strong>Routing data limitation</strong><p>{route.traffic_note}</p><small>{routeWeather ? "Journey weather is sampled along the route with Open-Meteo, not measured at every road segment." : "Weather shown is measured at the journey origin only."}</small></div>}

@@ -49,6 +49,7 @@ button:disabled { opacity: .6; cursor: wait; }
 .notice p, .notice small { color: #9bb2bf; font-size: 11px; line-height: 1.6; margin: 7px 0 0; }
 .error-message { background: #49272c; color: #ffd1d1; border-radius: 8px; padding: 12px; margin-top: 14px; font-size: 12px; }
 .weather-route { border-top: 1px solid #203b4c; margin-top: 16px; padding-top: 16px; }
+.road-route { border-top: 1px solid #203b4c; margin-top: 16px; padding-top: 16px; }
 .sample-list { display: grid; gap: 8px; }
 .sample-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; background: #0a1d2a; border: 1px solid #1d394c; border-radius: 9px; padding: 10px 12px; }
 .sample-row span { color: #9eb6c4; font-size: 11px; }
