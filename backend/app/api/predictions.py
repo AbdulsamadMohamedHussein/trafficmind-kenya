@@ -114,7 +114,7 @@ def get_segment_predictions(
     segment = session.get(RoadSegment, segment_id)
     if segment is None:
         raise HTTPException(status_code=404, detail="Road segment not found.")
-    stored = _prediction_service.get_stored_predictions(session, segment_id)
+    stored = _get_service("gradient-boosting").get_stored_predictions(session, segment_id)
     return {
         "road_segment_id": segment_id,
         "road_name": segment.road_name,

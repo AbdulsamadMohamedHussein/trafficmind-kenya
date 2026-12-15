@@ -14,6 +14,7 @@ designed to swap in that model without changing the API contract.
 from __future__ import annotations
 
 import importlib
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +29,13 @@ from sqlalchemy.orm import Session
 from app.models import TrafficPrediction
 
 CHECKPOINT_DIR = Path(__file__).resolve().parents[3] / "ml_training" / "checkpoints"
+
+# Ensure the project root is on sys.path so the ml_training package (LSTM/STGCN
+# model definitions) is importable when the backend runs under uvicorn from the
+# backend/ directory.
+_PROJECT_ROOT = str(Path(__file__).resolve().parents[3])
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
 
 # Horizons are expressed in 5-minute steps to match the benchmark datasets.
 HORIZON_STEPS: dict[str, int] = {"5min": 1, "15min": 3, "30min": 6}
