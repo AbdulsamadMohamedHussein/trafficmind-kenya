@@ -50,6 +50,7 @@ type PredictionStatus = {
   is_kenya_model: boolean;
   horizons_minutes: number[];
   message: string;
+  available_models?: string[];
 };
 
 type SegmentPrediction = {
@@ -117,6 +118,8 @@ export default function App() {
   const [routeSegments, setRouteSegments] = useState<RouteSegmentsResponse | null>(null);
   const [predictionStatus, setPredictionStatus] = useState<PredictionStatus | null>(null);
   const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
+  const [selectedModel, setSelectedModel] = useState("gradient-boosting");
+  const [lastSegmentIds, setLastSegmentIds] = useState<number[]>([]);
   const [assistantQuestion, setAssistantQuestion] = useState("");
   const [assistantAnswer, setAssistantAnswer] = useState<AssistantResponse | null>(null);
   const [assistantBusy, setAssistantBusy] = useState(false);
@@ -138,6 +141,20 @@ export default function App() {
       })
       .catch(() => setPredictionStatus(null));
   }, []);
+
+  useEffect(() => {
+    if (lastSegmentIds.length === 0) return;
+    fetch(`${API_BASE}/api/v1/predictions/for-segments?model=${encodeURIComponent(selectedModel)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ segment_ids: lastSegmentIds })
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (data) setSegmentPredictions(data as SegmentPredictionsResponse);
+      })
+      .catch(() => { /* ignore transient errors */ });
+  }, [selectedModel, lastSegmentIds]);
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -185,8 +202,9 @@ export default function App() {
           const segmentsData = await segmentsResponse.json() as RouteSegmentsResponse;
           setRouteSegments(segmentsData);
           const segmentIds = segmentsData.segments.map((segment) => segment.road_segment_id);
+          setLastSegmentIds(segmentIds);
           if (segmentIds.length > 0) {
-            const predictionsResponse = await fetch(`${API_BASE}/api/v1/predictions/for-segments`, {
+            const predictionsResponse = await fetch(`${API_BASE}/api/v1/predictions/for-segments?model=${encodeURIComponent(selectedModel)}`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ segment_ids: segmentIds })
@@ -367,7 +385,20 @@ export default function App() {
           )}
           {segmentPredictions && segmentPredictions.segments.length > 0 && (
             <div className="road-route">
-              <p className="eyebrow">PREDICTED SPEEDS <span className="demo-tag">BENCHMARK DEMO</span></p>
+              <div className="predictions-header">
+                <p className="eyebrow">PREDICTED SPEEDS <span className="demo-tag">BENCHMARK DEMO</span></p>
+                {predictionStatus?.available_models && predictionStatus.available_models.length > 1 && (
+                  <select
+                    className="model-select"
+                    value={selectedModel}
+                    onChange={(event) => setSelectedModel(event.target.value)}
+                  >
+                    {predictionStatus.available_models.map((model) => (
+                      <option key={model} value={model}>{model}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
               <div className="sample-list">
                 {segmentPredictions.segments.slice(0, 6).map((segment) => (
                   <div className="sample-row" key={`pred-${segment.road_segment_id}`}>

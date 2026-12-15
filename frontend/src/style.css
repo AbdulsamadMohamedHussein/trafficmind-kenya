@@ -79,3 +79,5 @@ footer { text-align: center; padding: 25px 0 5px; color: #668294; font-size: 9px
 .topbar { padding:7px 2px 18px; border-bottom:1px solid rgba(92,143,165,.15); }
 button { transition:transform .18s ease,box-shadow .18s ease,filter .18s ease; }
 button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 10px 24px rgba(25,189,145,.18); filter:brightness(1.05); }
+.predictions-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.model-select { background:#0e1b22; color:#cfe6ef; border:1px solid rgba(92,143,165,.3); border-radius:8px; padding:6px 10px; font-size:11px; cursor:pointer; }
