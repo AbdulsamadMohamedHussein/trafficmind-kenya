@@ -13,6 +13,7 @@ designed to swap in that model without changing the API contract.
 
 from __future__ import annotations
 
+import importlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,6 +41,13 @@ DISCLAIMER = (
     "trained on US freeway data (METR-LA). It is NOT a Kenyan traffic "
     "prediction and does not reflect Kenyan road conditions."
 )
+
+LSTM_SPEED_LAGS = ["speed_t_3", "speed_t_2", "speed_t_1", "speed_t"]
+LSTM_TIME_FEATURES = ["hour_sin", "hour_cos", "dow_sin", "dow_cos", "is_weekend"]
+STGCN_FEATURE_COLS = [
+    "speed_t", "speed_t_1", "speed_t_2", "speed_t_3",
+    "hour_sin", "hour_cos", "dow_sin", "dow_cos", "is_weekend",
+]
 
 
 @dataclass
@@ -108,39 +116,126 @@ def _build_feature_row(reference_speed: float, timestamp: datetime) -> pd.DataFr
 
 
 class BenchmarkPredictionService:
-    """Serve predictions from a benchmark-trained model for pipeline demonstration."""
+    """Serve predictions from a benchmark-trained model for pipeline demonstration.
 
-    def __init__(self, checkpoint_dir: Path = CHECKPOINT_DIR) -> None:
+    Supports sklearn (gradient-boosting), LSTM, and STGCN checkpoints. The
+    *model_name* selects which family to load; the checkpoint's ``model_type``
+    field confirms the architecture at load time.
+    """
+
+    def __init__(
+        self,
+        checkpoint_dir: Path = CHECKPOINT_DIR,
+        model_name: str = BENCHMARK_MODEL,
+    ) -> None:
         self.checkpoint_dir = checkpoint_dir
-        # Each horizon maps to (model, feature_columns).
-        self._models: dict[int, tuple[Any, list[str]]] = {}
+        self.model_name = model_name
+        # Each horizon maps to a predictor callable: (reference_speed, ts) -> float.
+        self._predictors: dict[int, Any] = {}
 
     @property
     def is_loaded(self) -> bool:
-        return bool(self._models)
+        return bool(self._predictors)
 
     def load(self) -> None:
-        """Lazily load the benchmark gradient-boosting checkpoints for all horizons."""
-        if self._models:
+        """Lazily load the benchmark checkpoints for all horizons."""
+        if self._predictors:
             return
         for label, steps in HORIZON_STEPS.items():
-            path = self.checkpoint_dir / f"{BENCHMARK_DATASET}_{BENCHMARK_MODEL}_h{label.replace('min', '')}.joblib"
+            path = self.checkpoint_dir / f"{BENCHMARK_DATASET}_{self.model_name}_h{label.replace('min', '')}.joblib"
             if not path.exists():
                 raise FileNotFoundError(f"Benchmark checkpoint not found: {path}")
             bundle = joblib.load(path)
-            self._models[steps] = (bundle["model"], list(bundle["features"]))
+            model_type = bundle.get("model_type", "sklearn")
+            self._predictors[steps] = self._wrap_bundle(bundle, model_type)
+
+    def _wrap_bundle(self, bundle: dict[str, Any], model_type: str) -> Any:
+        """Return a callable (reference_speed, timestamp) -> predicted speed."""
+        if model_type == "lstm":
+            return self._wrap_lstm(bundle)
+        if model_type == "stgcn":
+            return self._wrap_stgcn(bundle)
+        # sklearn family: model.predict(row[features])
+        model = bundle["model"]
+        feature_columns = list(bundle["features"])
+
+        def predict_sklearn(reference_speed: float, timestamp: datetime) -> float:
+            row = _build_feature_row(reference_speed, timestamp)
+            return float(model.predict(row[feature_columns])[0])
+
+        return predict_sklearn
+
+    def _wrap_lstm(self, bundle: dict[str, Any]) -> Any:
+        import torch
+        from ml_training.training.lstm import LSTMForecaster
+
+        model = LSTMForecaster(**bundle["model_config"])
+        model.load_state_dict(bundle["model_state"])
+        model.eval()
+
+        def predict_lstm(reference_speed: float, timestamp: datetime) -> float:
+            time_feats = _cyclical_features(timestamp)
+            seq = torch.tensor([[reference_speed] * 4], dtype=torch.float32).unsqueeze(-1)  # (1, 4, 1)
+            tf = torch.tensor(
+                [[time_feats[c] for c in LSTM_TIME_FEATURES]], dtype=torch.float32
+            )
+            with torch.no_grad():
+                out = model(seq, tf).item()
+            return float(out)
+
+        return predict_lstm
+
+    def _wrap_stgcn(self, bundle: dict[str, Any]) -> Any:
+        import torch
+        from ml_training.training.stgcn import STGCNConfig, STGCNForecaster
+
+        cfg = bundle["model_config"]
+        adjacency = torch.from_numpy(np.asarray(bundle["adjacency"], dtype="float32"))
+        model = STGCNForecaster(
+            in_features=cfg["in_features"],
+            num_sensors=cfg["num_sensors"],
+            adjacency=adjacency,
+            config=STGCNConfig(
+                hidden=cfg["hidden"],
+                kernel_size=cfg["kernel_size"],
+                num_blocks=cfg["num_blocks"],
+            ),
+        )
+        model.load_state_dict(bundle["model_state"])
+        model.eval()
+        num_sensors = cfg["num_sensors"]
+        seq_len = 6  # matches run_stgcn.py default
+
+        def predict_stgcn(reference_speed: float, timestamp: datetime) -> float:
+            time_feats = _cyclical_features(timestamp)
+            # Build (1, seq_len, N, F): identical speed across sensors/timesteps,
+            # only the time features carry signal (no Kenyan history available).
+            row = [
+                reference_speed, reference_speed, reference_speed, reference_speed,
+                time_feats["hour_sin"], time_feats["hour_cos"],
+                time_feats["dow_sin"], time_feats["dow_cos"],
+                time_feats["is_weekend"],
+            ]
+            tensor = torch.tensor([row] * seq_len, dtype=torch.float32).unsqueeze(0).unsqueeze(2).expand(
+                1, seq_len, num_sensors, len(STGCN_FEATURE_COLS)
+            )
+            with torch.no_grad():
+                out = model(tensor).squeeze(0).cpu().numpy()
+            return float(np.mean(out))
+
+        return predict_stgcn
 
     def model_status(self) -> dict[str, Any]:
         # Attempt to load the benchmark checkpoints so the status reflects
         # actual availability rather than whether predict() has been called.
-        if not self._models:
+        if not self._predictors:
             try:
                 self.load()
             except FileNotFoundError:
                 pass
         return {
             "model_loaded": self.is_loaded,
-            "model_name": f"{BENCHMARK_DATASET}-{BENCHMARK_MODEL}",
+            "model_name": f"{BENCHMARK_DATASET}-{self.model_name}",
             "training_dataset": BENCHMARK_DATASET,
             "training_region": BENCHMARK_REGION,
             "is_kenya_model": False,
@@ -165,18 +260,17 @@ class BenchmarkPredictionService:
         self.load()
         if reference_time is None:
             reference_time = datetime.now(timezone.utc)
-        row = _build_feature_row(reference_speed, reference_time)
         results: list[PredictionResult] = []
         for label, steps in HORIZON_STEPS.items():
-            model, feature_columns = self._models[steps]
-            raw = float(model.predict(row[feature_columns])[0])
+            predictor = self._predictors[steps]
+            raw = predictor(reference_speed, reference_time)
             speed = max(0.0, raw)
             results.append(
                 PredictionResult(
                     horizon_minutes=HORIZON_MINUTES[label],
                     predicted_speed_kmh=round(speed, 2),
                     predicted_congestion=_congestion_level(speed, speed_limit),
-                    model_version=f"{BENCHMARK_DATASET}-{BENCHMARK_MODEL}-h{HORIZON_MINUTES[label]}",
+                    model_version=f"{BENCHMARK_DATASET}-{self.model_name}-h{HORIZON_MINUTES[label]}",
                     model_source=f"{BENCHMARK_DATASET} ({BENCHMARK_REGION})",
                     is_kenya_prediction=False,
                     disclaimer=DISCLAIMER,

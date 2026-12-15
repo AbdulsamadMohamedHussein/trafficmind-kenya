@@ -52,3 +52,25 @@ def test_congestion_level_is_valid(service):
     valid_levels = {"free_flow", "light", "moderate", "heavy"}
     for result in results:
         assert result.predicted_congestion in valid_levels
+
+
+def test_lstm_model_serves_predictions():
+    """The service loads LSTM (PyTorch) checkpoints and returns speeds."""
+    svc = BenchmarkPredictionService(model_name="lstm")
+    results = svc.predict(reference_speed=40.0, speed_limit=80.0)
+    assert len(results) == 3
+    for result in results:
+        assert result.is_kenya_prediction is False
+        assert result.predicted_speed_kmh >= 0.0
+        assert "lstm" in result.model_version
+
+
+def test_stgcn_model_serves_predictions():
+    """The service loads STGCN (PyTorch) checkpoints and returns speeds."""
+    svc = BenchmarkPredictionService(model_name="stgcn")
+    results = svc.predict(reference_speed=40.0, speed_limit=80.0)
+    assert len(results) == 3
+    for result in results:
+        assert result.is_kenya_prediction is False
+        assert result.predicted_speed_kmh >= 0.0
+        assert "stgcn" in result.model_version
