@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -33,4 +35,16 @@ class RouteSegmentsRequest(BaseModel):
         ge=5.0,
         le=200.0,
         description="Geodesic buffer used to decide which road segments belong to the route",
+    )
+
+
+class SegmentPredictionRequest(BaseModel):
+    segment_ids: list[int] = Field(
+        min_length=1,
+        max_length=50,
+        description="Road segment IDs to generate demonstration predictions for",
+    )
+    reference_time: datetime | None = Field(
+        default=None,
+        description="ISO 8601 timestamp used for time-of-day features. Defaults to now.",
     )

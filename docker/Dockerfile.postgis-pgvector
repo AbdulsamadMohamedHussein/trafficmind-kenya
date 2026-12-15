@@ -1,0 +1,16 @@
+# PostgreSQL 16 with both PostGIS and pgvector extensions.
+# Base image ships pgvector; we add PostGIS from the PostgreSQL apt repo.
+FROM pgvector/pgvector:pg16
+
+RUN set -eux; \
+    # The Debian trixie updates/security mirrors return 502 through the proxy;
+    # tolerate partial apt-get update failures so the working pgdg repo is used.
+    apt-get update || true; \
+    # --fix-missing retries packages that failed with transient 502 errors.
+    apt-get install -y --no-install-recommends --fix-missing \
+        postgresql-16-postgis-3 \
+        postgresql-16-postgis-3-scripts || \
+      apt-get install -y --no-install-recommends --fix-missing \
+        postgresql-16-postgis-3 \
+        postgresql-16-postgis-3-scripts; \
+    rm -rf /var/lib/apt/lists/*

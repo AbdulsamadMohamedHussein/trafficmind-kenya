@@ -10,6 +10,7 @@ h1 { font-size: 25px; margin-bottom: 0; letter-spacing: -1px; }
 h1 span { color: #22d6a0; }
 h2 { font-size: 20px; margin-bottom: 10px; }
 .eyebrow { font-size: 10px; letter-spacing: 1.7px; color: #75a3b9; font-weight: 800; margin-bottom: 7px; }
+.demo-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 4px; background: #5a3a1a; border: 1px solid #8a6a3a; color: #f0c674; font-size: 9px; letter-spacing: 0.5px; }
 .status-pill, .map-tag { margin-left: auto; border: 1px solid #25516a; color: #8cd9c2; padding: 8px 12px; border-radius: 30px; font-size: 10px; letter-spacing: 1px; }
 .dashboard { display: grid; grid-template-columns: 290px minmax(0, 1fr) 310px; gap: 16px; align-items: stretch; }
 .panel { background: rgba(13, 30, 44, .94); border: 1px solid #203c50; border-radius: 17px; padding: 20px; min-width: 0; box-shadow: 0 12px 35px rgba(0,0,0,.14); }
@@ -21,6 +22,17 @@ button { background: #19bd91; color: #041c17; border: 0; padding: 14px; border-r
 button:disabled { opacity: .6; cursor: wait; }
 .muted { color: #91a9b8; font-size: 13px; line-height: 1.6; }
 .data-status { border-top: 1px solid #203b4c; margin-top: 25px; padding-top: 20px; }
+.assistant-panel { border-top: 1px solid #203b4c; margin-top: 20px; padding-top: 18px; }
+.assistant-panel form { display: flex; gap: 8px; margin-top: 12px; }
+.assistant-panel form input { flex: 1; background: #0c1e2b; border: 1px solid #254a63; color: #d8e6ee; padding: 8px 10px; border-radius: 8px; font-size: 12px; }
+.assistant-panel form button { background: #1d6f8c; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+.assistant-panel form button:disabled { opacity: .5; }
+.assistant-answer { margin-top: 14px; background: #0c1e2b; border: 1px solid #1d3a4d; border-radius: 10px; padding: 12px; }
+.assistant-question { font-size: 12px; color: #8cd9c2; margin-bottom: 8px; }
+.assistant-response { font-size: 12px; color: #cfe0e8; line-height: 1.6; white-space: pre-wrap; }
+.assistant-sources { margin-top: 12px; border-top: 1px solid #1d3a4d; padding-top: 10px; }
+.source-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; font-size: 11px; color: #a8beca; }
+.source-row small { color: #6a8ea0; }
 .status-row { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid #1c3445; font-size: 11px; color: #a8beca; }
 .status-row strong { font-size: 10px; }
 .connected { color: #35d9a5; }

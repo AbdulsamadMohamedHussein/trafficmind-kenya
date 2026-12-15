@@ -1,7 +1,10 @@
 services:
   db:
-    image: postgis/postgis:16-3.4
+    # Custom image: pgvector/pgvector:pg16 + PostGIS 3.7 (committed locally).
+    # Rebuild with: docker/Dockerfile.postgis-pgvector if needed.
+    image: trafficmind-postgis-pgvector:latest
     container_name: trafficmind-postgis
+    command: postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-trafficmind}

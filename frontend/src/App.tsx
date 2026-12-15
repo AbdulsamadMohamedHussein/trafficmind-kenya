@@ -42,6 +42,55 @@ type RouteSegmentsResponse = {
   }[];
 };
 
+type PredictionStatus = {
+  model_loaded: boolean;
+  model_name: string | null;
+  training_dataset: string | null;
+  training_region: string | null;
+  is_kenya_model: boolean;
+  horizons_minutes: number[];
+  message: string;
+};
+
+type SegmentPrediction = {
+  horizon_minutes: number;
+  predicted_speed_kmh: number;
+  predicted_congestion: string;
+  model_version: string;
+  model_source: string;
+  is_kenya_prediction: boolean;
+  disclaimer: string;
+};
+
+type SegmentPredictionsResponse = {
+  reference_time: string;
+  is_kenya_prediction: boolean;
+  disclaimer: string;
+  segments: {
+    road_segment_id: number;
+    road_name: string;
+    speed_limit_kmh: number | null;
+    predictions: SegmentPrediction[];
+  }[];
+};
+
+type AssistantSource = {
+  id: number;
+  document_name: string;
+  document_source: string | null;
+  publication_date: string | null;
+  relevance_score: number;
+};
+
+type AssistantResponse = {
+  question: string;
+  answer: string;
+  sources: AssistantSource[];
+  retrieval_count: number;
+  llm_used: boolean;
+  disclaimer: string;
+};
+
 function weatherLabel(code?: number | null): string {
   if (code === undefined || code === null) return "Unknown conditions";
   if (code === 0) return "Clear sky";
@@ -66,6 +115,11 @@ export default function App() {
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [routeWeather, setRouteWeather] = useState<RouteWeatherResponse | null>(null);
   const [routeSegments, setRouteSegments] = useState<RouteSegmentsResponse | null>(null);
+  const [predictionStatus, setPredictionStatus] = useState<PredictionStatus | null>(null);
+  const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
+  const [assistantQuestion, setAssistantQuestion] = useState("");
+  const [assistantAnswer, setAssistantAnswer] = useState<AssistantResponse | null>(null);
+  const [assistantBusy, setAssistantBusy] = useState(false);
   const [googleRoutesConfigured, setGoogleRoutesConfigured] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -77,6 +131,12 @@ export default function App() {
         if (data) setGoogleRoutesConfigured(Boolean(data.google_routes_configured));
       })
       .catch(() => setGoogleRoutesConfigured(null));
+    fetch(`${API_BASE}/api/v1/predictions/status`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (data) setPredictionStatus(data as PredictionStatus);
+      })
+      .catch(() => setPredictionStatus(null));
   }, []);
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
@@ -87,6 +147,7 @@ export default function App() {
     setWeather(null);
     setRouteWeather(null);
     setRouteSegments(null);
+    setSegmentPredictions(null);
     try {
       const response = await fetch(`${API_BASE}/api/v1/routes/preview`, {
         method: "POST",
@@ -120,12 +181,47 @@ export default function App() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ coordinates: geometry })
         });
-        if (segmentsResponse.ok) setRouteSegments(await segmentsResponse.json() as RouteSegmentsResponse);
+        if (segmentsResponse.ok) {
+          const segmentsData = await segmentsResponse.json() as RouteSegmentsResponse;
+          setRouteSegments(segmentsData);
+          const segmentIds = segmentsData.segments.map((segment) => segment.road_segment_id);
+          if (segmentIds.length > 0) {
+            const predictionsResponse = await fetch(`${API_BASE}/api/v1/predictions/for-segments`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ segment_ids: segmentIds })
+            });
+            if (predictionsResponse.ok) {
+              setSegmentPredictions(await predictionsResponse.json() as SegmentPredictionsResponse);
+            }
+          }
+        }
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "An unexpected error occurred.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleAskAssistant(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!assistantQuestion.trim()) return;
+    setAssistantBusy(true);
+    setAssistantAnswer(null);
+    try {
+      const response = await fetch(`${API_BASE}/api/v1/assistant/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: assistantQuestion })
+      });
+      if (response.ok) {
+        setAssistantAnswer(await response.json() as AssistantResponse);
+      }
+    } catch {
+      // ignore network errors in the assistant panel
+    } finally {
+      setAssistantBusy(false);
     }
   }
 
@@ -153,8 +249,34 @@ export default function App() {
             <div className="status-row"><span>Google Maps</span><strong className={GOOGLE_MAPS_KEY ? "connected" : "pending"}>{GOOGLE_MAPS_KEY ? "Configured" : "Key missing"}</strong></div>
             <div className="status-row"><span>Google Routes API</span><strong className={googleRoutesConfigured ? "connected" : "pending"}>{googleRoutesConfigured === null ? "Checking" : googleRoutesConfigured ? "Configured" : "Key missing"}</strong></div>
             <div className="status-row"><span>Weather API</span><strong className="connected">Available</strong></div>
-            <div className="status-row"><span>ML prediction</span><strong className="pending">Not trained</strong></div>
+            <div className="status-row"><span>ML prediction</span><strong className={predictionStatus?.model_loaded ? "connected" : "pending"}>{predictionStatus?.model_loaded ? `${predictionStatus.model_name} (benchmark demo)` : "Not trained"}</strong></div>
             <div className="status-row"><span>Computer vision</span><strong className="pending">Not configured</strong></div>
+          </div>
+          <div className="assistant-panel">
+            <p className="eyebrow">KNOWLEDGE ASSISTANT</p>
+            <p className="muted">Ask about Kenyan traffic rules and road safety. Answers are grounded in the local knowledge base.</p>
+            <form onSubmit={handleAskAssistant}>
+              <input value={assistantQuestion} onChange={(event) => setAssistantQuestion(event.target.value)} placeholder="e.g. What is the speed limit on the Expressway?" />
+              <button type="submit" disabled={assistantBusy}>{assistantBusy ? "Searching..." : "Ask"}</button>
+            </form>
+            {assistantAnswer && (
+              <div className="assistant-answer">
+                <p className="assistant-question">Q: {assistantAnswer.question}</p>
+                <p className="assistant-response">{assistantAnswer.answer}</p>
+                {assistantAnswer.sources.length > 0 && (
+                  <div className="assistant-sources">
+                    <p className="eyebrow">SOURCES</p>
+                    {assistantAnswer.sources.map((source) => (
+                      <div className="source-row" key={source.id}>
+                        <span>{source.document_name}</span>
+                        <small>{(source.relevance_score * 100).toFixed(0)}% match</small>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <p className="map-disclaimer">{assistantAnswer.disclaimer}</p>
+              </div>
+            )}
           </div>
         </section>
         <section className="panel map-panel">
@@ -241,6 +363,25 @@ export default function App() {
                 ))}
               </div>
               <p className="map-disclaimer">Matched against OpenStreetMap road segments within a 40 m buffer. Route geometry is not stored.</p>
+            </div>
+          )}
+          {segmentPredictions && segmentPredictions.segments.length > 0 && (
+            <div className="road-route">
+              <p className="eyebrow">PREDICTED SPEEDS <span className="demo-tag">BENCHMARK DEMO</span></p>
+              <div className="sample-list">
+                {segmentPredictions.segments.slice(0, 6).map((segment) => (
+                  <div className="sample-row" key={`pred-${segment.road_segment_id}`}>
+                    <span>{segment.road_name}</span>
+                    <strong>
+                      {segment.predictions.map((pred) => `${pred.horizon_minutes}m: ${pred.predicted_speed_kmh.toFixed(0)} km/h`).join(" · ")}
+                    </strong>
+                    <small>
+                      {segment.predictions.map((pred) => pred.predicted_congestion.replace("_", " ")).join(" · ")}
+                    </small>
+                  </div>
+                ))}
+              </div>
+              <p className="map-disclaimer">{segmentPredictions.disclaimer}</p>
             </div>
           )}
           {route && <div className="notice"><strong>Routing data limitation</strong><p>{route.traffic_note}</p><small>{routeWeather ? "Journey weather is sampled along the route with Open-Meteo, not measured at every road segment." : "Weather shown is measured at the journey origin only."}</small></div>}

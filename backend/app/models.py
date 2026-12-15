@@ -4,6 +4,7 @@ from datetime import date, datetime
 from typing import Any
 
 from geoalchemy2 import Geometry
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import BigInteger, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -142,13 +143,23 @@ class ModelExperiment(Base):
 
 class KnowledgeDocument(Base):
     __tablename__ = "knowledge_documents"
+    __table_args__ = (
+        Index(
+            "ix_knowledge_documents_embedding_vector",
+            "embedding_vector",
+            postgresql_using="ivfflat",
+            postgresql_ops={"embedding_vector": "vector_cosine_ops"},
+            postgresql_with={"lists": 100},
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     document_name: Mapped[str] = mapped_column(String(255), nullable=False)
     document_source: Mapped[str | None] = mapped_column(String(255))
     publication_date: Mapped[date | None] = mapped_column(Date)
     document_content: Mapped[str] = mapped_column(Text, nullable=False)
-    # Staged as JSONB until the pgvector extension is available in the database image.
-    # A later Alembic migration will add a native vector(768) column for similarity search.
+    # JSONB embedding kept for backward compatibility with the in-app fallback.
     embedding: Mapped[list[float] | None] = mapped_column(JSONB)
+    # Native pgvector column used for fast cosine similarity search.
+    embedding_vector: Mapped[list[float] | None] = mapped_column(Vector(512), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

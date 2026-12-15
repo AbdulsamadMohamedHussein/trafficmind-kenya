@@ -1,0 +1,58 @@
+"""Generate and store benchmark predictions for all Nairobi road segments.
+
+This demonstrates the full prediction pipeline end-to-end: load the benchmark
+model, generate predictions for every road segment, and persist them to the
+traffic_predictions table. Every stored row carries a benchmark model version
+so it can never be mistaken for a Kenyan prediction.
+
+Run from the project root:
+    backend/.venv/Scripts/python.exe -m app.jobs.generate_predictions
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from app.database import SessionLocal
+from app.models import RoadSegment
+from app.services.prediction import BenchmarkPredictionService
+
+
+def main() -> None:
+    session = SessionLocal()
+    service = BenchmarkPredictionService()
+    service.load()
+
+    segments = session.execute(
+        select(RoadSegment.id, RoadSegment.speed_limit_kmh)
+    ).all()
+
+    now = datetime.now(timezone.utc)
+    total_inserted = 0
+    processed = 0
+    for segment_id, speed_limit in segments:
+        reference_speed = speed_limit if speed_limit and speed_limit > 0 else 40.0
+        predictions = service.predict(
+            reference_speed=reference_speed,
+            speed_limit=speed_limit,
+            reference_time=now,
+        )
+        inserted = service.store_predictions(
+            session,
+            road_segment_id=segment_id,
+            predictions=predictions,
+            prediction_timestamp=now,
+        )
+        total_inserted += inserted
+        processed += 1
+        if processed % 500 == 0:
+            print(f"  processed {processed}/{len(segments)} segments, inserted {total_inserted} rows...")
+
+    print(f"Done. Processed {processed} segments, stored {total_inserted} new predictions.")
+    session.close()
+
+
+if __name__ == "__main__":
+    main()

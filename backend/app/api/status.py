@@ -12,10 +12,6 @@ def traffic_status() -> dict[str, object]:
     }
 
 
-@router.get("/predictions/status")
-def prediction_status() -> dict[str, object]:
-    return {
-        "model_loaded": False,
-        "model": None,
-        "message": "Traffic prediction model has not been trained yet.",
-    }
+# Prediction model status is served by the predictions router at
+# GET /predictions/status so the model metadata lives next to the prediction
+# endpoints.

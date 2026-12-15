@@ -1,9 +1,11 @@
 from fastapi import APIRouter
 
-from app.api import health, journeys, status, weather
+from app.api import assistant, health, journeys, predictions, status, weather
 
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(weather.router)
 api_router.include_router(journeys.router)
+api_router.include_router(predictions.router)
+api_router.include_router(assistant.router)
 api_router.include_router(status.router)
