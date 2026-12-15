@@ -117,14 +117,20 @@ def normalize_adjacency(adj: np.ndarray) -> np.ndarray:
     return d_inv_sqrt @ adj @ d_inv_sqrt
 
 
-def correlation_adjacency(speeds: np.ndarray, sigma: float = 0.1) -> np.ndarray:
+def correlation_adjacency(
+    speeds: np.ndarray, sigma: float = 0.1, threshold: float = 0.3
+) -> np.ndarray:
     """Build a Gaussian-kernel adjacency from a (T, N) speed matrix.
 
     ``speeds`` should contain no NaN. Used for datasets without a published
-    adjacency matrix (METR-LA).
+    adjacency matrix (METR-LA). Pairs with correlation below *threshold* are
+    treated as disconnected so the graph captures only meaningful sensor
+    relationships instead of noise.
     """
     corr = np.corrcoef(speeds, rowvar=False)  # (N, N)
     corr = np.nan_to_num(corr, nan=0.0)
+    # Zero out weak correlations before the Gaussian kernel.
+    corr = np.where(np.abs(corr) >= threshold, corr, 0.0)
     # Gaussian kernel on (1 - correlation).
     distance = 1.0 - corr
     adj = np.exp(-(distance ** 2) / (sigma ** 2))
@@ -197,6 +203,8 @@ class STGCNConfig:
     epochs: int = 20
     batch_size: int = 64
     dropout: float = 0.1
+    weight_decay: float = 1e-4
+    patience: int = 5
 
 
 class STGCNForecaster(nn.Module):
@@ -260,11 +268,14 @@ def train_stgcn(
     val_loader = DataLoader(val_ds, batch_size=config.batch_size, shuffle=False)
 
     model = STGCNForecaster(in_features, num_sensors, adjacency, config).to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
+    optimizer = torch.optim.Adam(
+        model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
+    )
     criterion = nn.L1Loss()
 
     best_val_mae = float("inf")
     best_state: dict | None = None
+    epochs_without_improvement = 0
 
     for epoch in range(config.epochs):
         model.train()
@@ -291,9 +302,16 @@ def train_stgcn(
         if val_mae < best_val_mae:
             best_val_mae = val_mae
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            epochs_without_improvement = 0
+        else:
+            epochs_without_improvement += 1
 
         if (epoch + 1) % 5 == 0 or epoch == 0:
             print(f"    epoch {epoch + 1:3d}/{config.epochs} train_mae={train_mae:.3f} val_mae={val_mae:.3f}")
+
+        if epochs_without_improvement >= config.patience:
+            print(f"    early stopping at epoch {epoch + 1} (no improvement for {config.patience} epochs)")
+            break
 
     if best_state is not None:
         model.load_state_dict(best_state)
