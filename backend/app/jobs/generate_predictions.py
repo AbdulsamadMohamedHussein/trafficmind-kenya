@@ -5,6 +5,10 @@ model, generate predictions for every road segment, and persist them to the
 traffic_predictions table. Every stored row carries a benchmark model version
 so it can never be mistaken for a Kenyan prediction.
 
+Each run replaces the previous snapshot for the model family it writes, so the
+table holds one live batch per family instead of growing by 9,630 rows every
+time the job is re-run.
+
 Run from the backend directory:
     .venv\\Scripts\\python.exe -m app.jobs.generate_predictions --model lstm
 
@@ -16,11 +20,15 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.database import SessionLocal
-from app.models import RoadSegment
-from app.services.prediction import AVAILABLE_MODELS, BenchmarkPredictionService
+from app.models import RoadSegment, TrafficPrediction
+from app.services.prediction import (
+    AVAILABLE_MODELS,
+    BENCHMARK_DATASET,
+    BenchmarkPredictionService,
+)
 
 
 def main() -> None:
@@ -39,6 +47,15 @@ def main() -> None:
     print(f"Using model: {args.model}")
 
     segments = session.execute(select(RoadSegment.id, RoadSegment.speed_limit_kmh)).all()
+
+    # Replace this family's previous snapshot rather than appending a new copy.
+    replaced = session.execute(
+        delete(TrafficPrediction).where(
+            TrafficPrediction.model_version.like(f"{BENCHMARK_DATASET}-{args.model}-%")
+        )
+    ).rowcount
+    session.commit()
+    print(f"Replaced {replaced} previous {args.model} predictions.")
 
     now = datetime.now(timezone.utc)
     total_inserted = 0
