@@ -19,8 +19,8 @@ from app.models import RoadSegment
 from app.schemas import SegmentPredictionRequest
 from app.services.prediction import (
     AVAILABLE_MODELS,
-    BENCHMARK_MODEL,
     BenchmarkPredictionService,
+    get_stored_predictions,
 )
 
 router = APIRouter(tags=["predictions"])
@@ -125,9 +125,7 @@ def get_segment_predictions(
     segment = session.get(RoadSegment, segment_id)
     if segment is None:
         raise HTTPException(status_code=404, detail="Road segment not found.")
-    stored = _get_service(BENCHMARK_MODEL).get_stored_predictions(
-        session, segment_id, model_name=model
-    )
+    stored = get_stored_predictions(session, segment_id, model_name=model)
     return {
         "road_segment_id": segment_id,
         "road_name": segment.road_name,

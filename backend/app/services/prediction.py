@@ -357,50 +357,51 @@ class BenchmarkPredictionService:
             session.commit()
         return inserted
 
-    def get_stored_predictions(
-        self,
-        session: Session,
-        road_segment_id: int,
-        model_name: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """Return the most recent stored prediction batch for a road segment.
 
-        A batch is every row sharing the newest ``prediction_timestamp``, so the
-        caller always receives one prediction per horizon rather than whichever
-        rows happened to be newest. Passing *model_name* restricts the batch to
-        that forecaster family; omitting it returns the newest batch from any
-        benchmark model.
+def get_stored_predictions(
+    session: Session,
+    road_segment_id: int,
+    model_name: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return the most recent stored prediction batch for a road segment.
 
-        Only benchmark-model rows are ever stored, so callers can never be shown
-        a prediction that could be mistaken for Kenyan data.
-        """
-        conditions = [TrafficPrediction.road_segment_id == road_segment_id]
-        if model_name:
-            conditions.append(
-                TrafficPrediction.model_version.like(f"{BENCHMARK_DATASET}-{model_name}-%")
-            )
+    A batch is every row sharing the newest ``prediction_timestamp``, so the
+    caller always receives one prediction per horizon rather than whichever
+    rows happened to be newest. Passing *model_name* restricts the batch to
+    that forecaster family; omitting it returns the newest batch from any
+    benchmark model.
 
-        latest = session.execute(
-            select(func.max(TrafficPrediction.prediction_timestamp)).where(*conditions)
-        ).scalar_one_or_none()
-        if latest is None:
-            return []
+    This reads the table only, so it works without model checkpoints being
+    present. Only benchmark-model rows are ever stored, so callers can never be
+    shown a prediction that could be mistaken for Kenyan data.
+    """
+    conditions = [TrafficPrediction.road_segment_id == road_segment_id]
+    if model_name:
+        conditions.append(
+            TrafficPrediction.model_version.like(f"{BENCHMARK_DATASET}-{model_name}-%")
+        )
 
-        rows = session.execute(
-            select(TrafficPrediction)
-            .where(*conditions, TrafficPrediction.prediction_timestamp == latest)
-            .order_by(TrafficPrediction.forecast_horizon)
-        ).scalars().all()
-        return [
-            {
-                "horizon_minutes": row.forecast_horizon,
-                "predicted_speed_kmh": row.predicted_speed_kmh,
-                "predicted_congestion": row.predicted_congestion,
-                "model_version": row.model_version,
-                "model_source": f"{BENCHMARK_DATASET} ({BENCHMARK_REGION})",
-                "is_kenya_prediction": False,
-                "disclaimer": DISCLAIMER,
-                "prediction_timestamp": row.prediction_timestamp.isoformat(),
-            }
-            for row in rows
-        ]
+    latest = session.execute(
+        select(func.max(TrafficPrediction.prediction_timestamp)).where(*conditions)
+    ).scalar_one_or_none()
+    if latest is None:
+        return []
+
+    rows = session.execute(
+        select(TrafficPrediction)
+        .where(*conditions, TrafficPrediction.prediction_timestamp == latest)
+        .order_by(TrafficPrediction.forecast_horizon)
+    ).scalars().all()
+    return [
+        {
+            "horizon_minutes": row.forecast_horizon,
+            "predicted_speed_kmh": row.predicted_speed_kmh,
+            "predicted_congestion": row.predicted_congestion,
+            "model_version": row.model_version,
+            "model_source": f"{BENCHMARK_DATASET} ({BENCHMARK_REGION})",
+            "is_kenya_prediction": False,
+            "disclaimer": DISCLAIMER,
+            "prediction_timestamp": row.prediction_timestamp.isoformat(),
+        }
+        for row in rows
+    ]

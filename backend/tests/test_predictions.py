@@ -11,6 +11,7 @@ from app.services.prediction import (
     HORIZON_STEPS,
     MILES_TO_KILOMETRES,
     BenchmarkPredictionService,
+    get_stored_predictions,
 )
 
 
@@ -76,6 +77,22 @@ def test_stgcn_model_serves_predictions():
         assert result.is_kenya_prediction is False
         assert result.predicted_speed_kmh >= 0.0
         assert "stgcn" in result.model_version
+
+
+class _EmptyResult:
+    def scalar_one_or_none(self):
+        return None
+
+
+class _EmptySession:
+    def execute(self, statement):
+        return _EmptyResult()
+
+
+def test_stored_predictions_read_without_loading_a_model():
+    """Reading stored rows must not depend on checkpoints being present."""
+    assert get_stored_predictions(_EmptySession(), road_segment_id=1) == []
+    assert get_stored_predictions(_EmptySession(), road_segment_id=1, model_name="stgcn") == []
 
 
 def test_benchmark_mph_is_converted_to_kmh():
