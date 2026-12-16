@@ -1,14 +1,15 @@
 """Live traffic provider status.
 
-No continuous Kenyan traffic feed is connected, so ``connected`` is always
-false. The routing provider that *is* configured is reported separately, so
-this endpoint agrees with /health and /routes/preview instead of claiming no
-provider exists at all.
+The flow provider reports what is actually configured rather than a fixed
+answer: with ``TOMTOM_API_KEY`` set, observed speeds are available through
+GET /traffic/flow. Routing is reported separately so this endpoint agrees with
+/health and /routes/preview.
 """
 
 from fastapi import APIRouter
 
 from app.services.google_routes import google_routes_configured
+from app.services.tomtom import tomtom_configured
 
 router = APIRouter(tags=["status"])
 
@@ -16,20 +17,22 @@ router = APIRouter(tags=["status"])
 @router.get("/traffic/status")
 def traffic_status() -> dict[str, object]:
     google_configured = google_routes_configured()
-    if google_configured:
+    flow_configured = tomtom_configured()
+    if flow_configured:
         message = (
-            "No live Kenyan traffic feed is connected. Google Routes API is "
-            "configured, so route previews use traffic-aware provider estimates, "
-            "not TrafficMind model predictions."
+            "TomTom Flow Segment Data is configured, so roads on a route are "
+            "coloured from observed speeds by GET /traffic/flow. Those readings "
+            "are provider observations, not TrafficMind model predictions."
         )
     else:
         message = (
-            "No live Kenyan traffic feed is connected and GOOGLE_MAPS_API_KEY is "
-            "not set, so route previews use OSRM estimates without traffic."
+            "No live traffic provider is connected: TOMTOM_API_KEY is not set, "
+            "so roads stay uncoloured instead of showing congestion that was "
+            "not observed."
         )
     return {
-        "connected": False,
-        "provider": None,
+        "connected": flow_configured,
+        "provider": "TomTom" if flow_configured else None,
         "routing_provider": "google" if google_configured else "osrm",
         "message": message,
     }

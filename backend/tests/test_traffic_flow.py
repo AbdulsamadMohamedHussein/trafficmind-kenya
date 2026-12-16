@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import traffic
+from app.api import status as status_module
 from app.core.config import settings
 from app.database import get_db
 from app.main import app
@@ -175,3 +176,24 @@ def test_empty_and_invalid_ids_are_rejected(monkeypatch: pytest.MonkeyPatch) -> 
     assert client.get("/api/v1/traffic/flow", params={"segment_ids": "abc"}).status_code == 422
     many = ",".join(str(index) for index in range(1, 17))
     assert client.get("/api/v1/traffic/flow", params={"segment_ids": many}).status_code == 422
+
+
+def test_status_reports_the_configured_flow_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
+    monkeypatch.setattr(status_module, "google_routes_configured", lambda: False)
+
+    body = client.get("/api/v1/traffic/status").json()
+
+    assert body["connected"] is True
+    assert body["provider"] == "TomTom"
+    assert "observed speeds" in body["message"]
+
+
+def test_status_does_not_claim_a_provider_without_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "tomtom_api_key", "")
+
+    body = client.get("/api/v1/traffic/status").json()
+
+    assert body["connected"] is False
+    assert body["provider"] is None
+    assert "TOMTOM_API_KEY" in body["message"]

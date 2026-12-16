@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="TrafficMind AI Kenya — live congestion, routing and weather for Kenyan roads">
+  <title>TrafficMind AI Kenya</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#041b18"/>
+      <stop offset="0.55" stop-color="#0a2b33"/>
+      <stop offset="1" stop-color="#102536"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#20d6a0" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="340" fill="url(#sky)"/>
+  <rect width="1200" height="340" fill="url(#glow)"/>
+
+  <g stroke="#ffffff" stroke-opacity="0.05" stroke-width="1">
+    <line x1="200" y1="0" x2="200" y2="340"/>
+    <line x1="400" y1="0" x2="400" y2="340"/>
+    <line x1="600" y1="0" x2="600" y2="340"/>
+    <line x1="800" y1="0" x2="800" y2="340"/>
+    <line x1="1000" y1="0" x2="1000" y2="340"/>
+  </g>
+
+  <text x="80" y="86" fill="#8cd9c2" font-family="'Segoe UI', Arial, sans-serif" font-size="16" letter-spacing="4">KENYA SMART MOBILITY</text>
+  <text x="78" y="158" fill="#eff8fa" font-family="'Segoe UI', Arial, sans-serif" font-size="62" font-weight="700">TrafficMind <tspan fill="#20d6a0">AI</tspan></text>
+  <text x="80" y="200" fill="#9ec4c9" font-family="'Segoe UI', Arial, sans-serif" font-size="24">See the road ahead.</text>
+  <text x="80" y="236" fill="#6f8f9e" font-family="'Segoe UI', Arial, sans-serif" font-size="17">Live congestion · Traffic-aware routing · Weather along the route</text>
+
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 60 306 C 210 306 270 258 410 258" stroke="#ef4444" stroke-width="20"/>
+    <path d="M 410 258 C 556 258 620 196 780 196" stroke="#f59e0b" stroke-width="20"/>
+    <path d="M 780 196 C 930 196 990 252 1140 252" stroke="#22c55e" stroke-width="20"/>
+    <path d="M 60 306 C 210 306 270 258 410 258 C 556 258 620 196 780 196 C 930 196 990 252 1140 252"
+          stroke="#ffffff" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="10 14"/>
+  </g>
+
+  <g font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#b7d3d6">
+    <circle cx="1000" cy="86" r="6" fill="#ef4444"/>
+    <text x="1016" y="91">Heavy</text>
+    <circle cx="1090" cy="86" r="6" fill="#f59e0b"/>
+    <text x="1106" y="91">Busy</text>
+    <circle cx="1000" cy="118" r="6" fill="#a3e635"/>
+    <text x="1016" y="123">Light</text>
+    <circle cx="1090" cy="118" r="6" fill="#22c55e"/>
+    <text x="1106" y="123">Free flow</text>
+  </g>
+</svg>
