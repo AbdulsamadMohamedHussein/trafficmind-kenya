@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import GoogleRouteMap from "./maps/GoogleRouteMap";
+import OsmRouteMap from "./maps/OsmRouteMap";
 import PlaceAutocomplete from "./components/PlaceAutocomplete";
 import "./style.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
-const GOOGLE_MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
 
 type Place = { name: string; latitude: number; longitude: number };
 type RouteOption = { name?: string; distance_m: number; duration_s: number; geometry: { type: "LineString"; coordinates: [number, number][] } };
@@ -124,17 +123,10 @@ export default function App() {
   const [assistantQuestion, setAssistantQuestion] = useState("");
   const [assistantAnswer, setAssistantAnswer] = useState<AssistantResponse | null>(null);
   const [assistantBusy, setAssistantBusy] = useState(false);
-  const [googleRoutesConfigured, setGoogleRoutesConfigured] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/v1/health`)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        if (data) setGoogleRoutesConfigured(Boolean(data.google_routes_configured));
-      })
-      .catch(() => setGoogleRoutesConfigured(null));
     fetch(`${API_BASE}/api/v1/predictions/status`)
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
@@ -259,14 +251,12 @@ export default function App() {
           <p className="muted">Search for driving routes anywhere in Kenya.</p>
           <form onSubmit={handleSearch}>
             <PlaceAutocomplete
-              apiKey={GOOGLE_MAPS_KEY}
               label="Starting point"
               value={origin}
               placeholder="Nairobi CBD"
               onChange={setOrigin}
             />
             <PlaceAutocomplete
-              apiKey={GOOGLE_MAPS_KEY}
               label="Destination"
               value={destination}
               placeholder="Westlands, Nairobi"
@@ -277,8 +267,9 @@ export default function App() {
           {error && <div className="error-message">{error}</div>}
           <div className="data-status">
             <p className="eyebrow">DATA CONNECTIONS</p>
-            <div className="status-row"><span>Google Maps</span><strong className={GOOGLE_MAPS_KEY ? "connected" : "pending"}>{GOOGLE_MAPS_KEY ? "Configured" : "Key missing"}</strong></div>
-            <div className="status-row"><span>Google Routes API</span><strong className={googleRoutesConfigured ? "connected" : "pending"}>{googleRoutesConfigured === null ? "Checking" : googleRoutesConfigured ? "Configured" : "Key missing"}</strong></div>
+            <div className="status-row"><span>Map tiles</span><strong className="connected">OpenStreetMap</strong></div>
+            <div className="status-row"><span>Address search</span><strong className="connected">Photon (OSM)</strong></div>
+            <div className="status-row"><span>Routing</span><strong className="connected">{route?.provider === "google" ? "Google Routes" : "OSRM (open)"}</strong></div>
             <div className="status-row"><span>Weather API</span><strong className="connected">Available</strong></div>
             <div className="status-row"><span>ML prediction</span><strong className={predictionStatus?.model_loaded ? "connected" : "pending"}>{predictionStatus?.model_loaded ? `${predictionStatus.model_name} (benchmark demo)` : "Not trained"}</strong></div>
             <div className="status-row"><span>Computer vision</span><strong className="pending">Not configured</strong></div>
@@ -311,28 +302,13 @@ export default function App() {
           </div>
         </section>
         <section className="panel map-panel">
-          <div className="map-heading"><div><p className="eyebrow">KENYA ROAD NETWORK</p><h2>Google Maps route view</h2></div><span className="map-tag">NAIROBI PILOT</span></div>
-          {GOOGLE_MAPS_KEY ? (
-            <GoogleRouteMap
-              apiKey={GOOGLE_MAPS_KEY}
-              origin={route?.origin ?? null}
-              destination={route?.destination ?? null}
-              routeCoordinates={selectedRoute?.geometry.coordinates ?? null}
-            />
-          ) : (
-            <div className="map-setup">
-              <p className="eyebrow">GOOGLE MAPS CONFIGURATION REQUIRED</p>
-              <h3>Add your Google Maps browser key</h3>
-              <ol>
-                <li>Create a Google Cloud project and enable the Maps JavaScript API and Places API (New).</li>
-                <li>Create a browser key and restrict it to http://localhost:5173.</li>
-                <li>Create <code>frontend/.env</code> containing <code>VITE_GOOGLE_MAPS_API_KEY=your_key</code>.</li>
-                <li>Restart the Vite dev server so the new variable is loaded.</li>
-              </ol>
-              <p className="muted">Route analysis still works without a key; only the map surface stays disabled.</p>
-            </div>
-          )}
-          <p className="map-disclaimer">Base map and traffic layer are rendered by Google Maps where coverage exists. Route geometry and durations come from the Google Routes API when the server key is configured, otherwise from the interim OSRM service. Google content is never stored as training data.</p>
+          <div className="map-heading"><div><p className="eyebrow">KENYA ROAD NETWORK</p><h2>OpenStreetMap route view</h2></div><span className="map-tag">NAIROBI PILOT</span></div>
+          <OsmRouteMap
+            origin={route?.origin ?? null}
+            destination={route?.destination ?? null}
+            routeCoordinates={selectedRoute?.geometry.coordinates ?? null}
+          />
+          <p className="map-disclaimer">Base map tiles and road geometry come from OpenStreetMap (ODbL). Durations come from the OSRM demo routing service, with no live traffic feed. OpenStreetMap content is never stored as training data.</p>
         </section>
         <section className="panel results-panel">
           <p className="eyebrow">JOURNEY INTELLIGENCE</p>

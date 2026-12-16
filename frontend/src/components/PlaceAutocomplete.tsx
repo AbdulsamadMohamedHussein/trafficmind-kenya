@@ -1,58 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { loadGoogleMaps } from "../services/googleMaps";
-
-type Option = {
-  key: string;
-  main: string;
-  secondary: string;
-  /** Full human-readable text, e.g. "Westlands, Nairobi, Kenya". */
-  text: string;
-};
+import { searchPlaces } from "../services/places";
+import type { PlaceSuggestion } from "../services/places";
 
 type Props = {
-  apiKey: string;
   label: string;
   value: string;
   placeholder?: string;
   onChange: (value: string) => void;
 };
 
-const DEBOUNCE_MS = 220;
+const DEBOUNCE_MS = 250;
 const MIN_CHARS = 3;
 
 /**
- * Address input backed by Google Places API (New) autocomplete.
+ * Address input with Kenyan place suggestions.
  *
- * Selecting a suggestion writes the full formatted address into the field so the
- * backend geocoder receives an unambiguous string. No Place Details call is made
- * and no coordinates are carried, because routing resolves the address server-side.
- *
- * When no API key is present, or the Places library fails to load, the component
- * degrades to a plain text input so the journey planner keeps working.
+ * Suggestions come from the backend's Photon (OpenStreetMap) proxy, so no Google
+ * API key or billing account is needed. Selecting a suggestion writes its full
+ * label (e.g. "Westlands, Nairobi, Kenya") into the field, which the backend
+ * geocoder then resolves when the journey is submitted.
  */
-export default function PlaceAutocomplete({ apiKey, label, value, placeholder, onChange }: Props) {
-  const [options, setOptions] = useState<Option[]>([]);
+export default function PlaceAutocomplete({ label, value, placeholder, onChange }: Props) {
+  const [options, setOptions] = useState<PlaceSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
-  const requestSeq = useRef(0);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!apiKey) return;
-    let cancelled = false;
-    loadGoogleMaps(apiKey)
-      .then(() => {
-        if (!cancelled) setReady(true);
-      })
-      .catch(() => {
-        if (!cancelled) setNotice("Places search unavailable. Type the address and submit instead.");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [apiKey]);
 
   useEffect(() => {
     function onDocumentMouseDown(event: MouseEvent) {
@@ -63,47 +36,35 @@ export default function PlaceAutocomplete({ apiKey, label, value, placeholder, o
   }, []);
 
   useEffect(() => {
-    if (!ready || !open) return;
+    if (!open) return;
     const input = value.trim();
     if (input.length < MIN_CHARS) {
       setOptions([]);
       return;
     }
 
-    const seq = ++requestSeq.current;
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const { suggestions } = await google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-          input,
-          includedRegionCodes: ["ke"]
-        });
-        if (seq !== requestSeq.current) return;
-        setOptions(
-          suggestions
-            .filter((suggestion) => suggestion.placePrediction)
-            .map((suggestion) => {
-              const prediction = suggestion.placePrediction as google.maps.places.PlacePrediction;
-              return {
-                key: prediction.placeId,
-                main: prediction.mainText?.text ?? prediction.text.text,
-                secondary: prediction.secondaryText?.text ?? "",
-                text: prediction.text.text
-              };
-            })
-        );
+        const results = await searchPlaces(input, controller.signal);
+        setOptions(results);
         setActiveIndex(-1);
+        setNotice("");
       } catch {
-        if (seq !== requestSeq.current) return;
+        if (controller.signal.aborted) return;
         setOptions([]);
-        setNotice("Places search failed. Confirm Places API (New) is enabled and the key allows this site.");
+        setNotice("Address search is unavailable right now. Type the address and submit instead.");
       }
     }, DEBOUNCE_MS);
 
-    return () => window.clearTimeout(timer);
-  }, [value, ready, open]);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [value, open]);
 
-  function choose(option: Option) {
-    onChange(option.text);
+  function choose(option: PlaceSuggestion) {
+    onChange(option.label);
     setOptions([]);
     setOpen(false);
     setActiveIndex(-1);
@@ -150,21 +111,24 @@ export default function PlaceAutocomplete({ apiKey, label, value, placeholder, o
       </label>
       {showOptions && (
         <ul className="place-options" id="place-options" role="listbox">
-          {options.map((option, index) => (
-            <li
-              key={option.key}
-              role="option"
-              aria-selected={index === activeIndex}
-              className={index === activeIndex ? "active" : undefined}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                choose(option);
-              }}
-            >
-              <span>{option.main}</span>
-              {option.secondary && <small>{option.secondary}</small>}
-            </li>
-          ))}
+          {options.map((option, index) => {
+            const detail = [option.city, option.country].filter(Boolean).join(", ");
+            return (
+              <li
+                key={`${option.label}-${option.latitude}-${option.longitude}`}
+                role="option"
+                aria-selected={index === activeIndex}
+                className={index === activeIndex ? "active" : undefined}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  choose(option);
+                }}
+              >
+                <span>{option.name}</span>
+                {detail && <small>{detail}</small>}
+              </li>
+            );
+          })}
         </ul>
       )}
       {notice && <p className="place-notice">{notice}</p>}
