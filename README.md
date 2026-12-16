@@ -97,16 +97,22 @@ Google Routes API durations are provider traffic-aware estimates, not TrafficMin
 Open-Meteo provides real weather data sampled at a spatial grid, not at every road segment.
 METR-LA and PEMS-BAY are United States research datasets, not Kenyan observations.
 A live Kenyan traffic provider has not yet been connected.
-Machine learning, computer vision and RAG modules are scaffolds awaiting datasets, models and integrations.
+Traffic forecasting (gradient boosting, LSTM and STGCN), retrieval-augmented question answering over Kenyan road-safety documents, and address search are implemented and covered by tests; those models are validated on the benchmarks named above and never presented as Kenyan predictions. Computer vision remains a scaffold awaiting datasets.
 Never present simulated or missing traffic data as real observations.
 
 ## API ENDPOINTS
-GET /api/v1/health
-GET /api/v1/weather
+GET  /api/v1/health
+GET  /api/v1/weather
 POST /api/v1/weather/route
 POST /api/v1/routes/preview
-GET /api/v1/traffic/status
-GET /api/v1/predictions/status
+POST /api/v1/routes/segments
+GET  /api/v1/traffic/status
+GET  /api/v1/places/autocomplete
+GET  /api/v1/predictions/status
+POST /api/v1/predictions/for-segments?model={gradient-boosting|lstm|stgcn}
+GET  /api/v1/predictions/segments/{segment_id}?model={gradient-boosting|lstm|stgcn}
+POST /api/v1/assistant/ask
+GET  /api/v1/assistant/documents
 
 ## DEVELOPMENT PRINCIPLE
 Build, test, document and commit each feature separately.
