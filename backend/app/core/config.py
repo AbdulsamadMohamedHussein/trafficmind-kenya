@@ -15,9 +15,13 @@ class Settings:
             "DATABASE_URL",
             "postgresql+psycopg://trafficmind:change_me_local_only@localhost:5434/trafficmind",
         )
+        # 5174 is included because Vite falls back to the next free port when
+        # another dev server already holds 5173.
         self.cors_origins: list[str] = [
             origin.strip()
-            for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+            for origin in os.getenv(
+                "CORS_ORIGINS", "http://localhost:5173,http://localhost:5174"
+            ).split(",")
             if origin.strip()
         ]
         self.redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
