@@ -12,6 +12,7 @@
 
 <p align="center">
   <img alt="pytest" src="https://img.shields.io/badge/pytest-74%20passing-20c99a">
+  <img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-20c99a">
   <img alt="Live traffic" src="https://img.shields.io/badge/live%20traffic-TomTom-ef4444">
   <img alt="Road data" src="https://img.shields.io/badge/road%20data-OpenStreetMap%20ODbL-7ebc6f?logo=openstreetmap&logoColor=white">
   <img alt="Stage" src="https://img.shields.io/badge/stage-development%20MVP-f59e0b">
@@ -283,4 +284,6 @@ Never edit production tables by hand: change `app/models.py`, generate a migrati
 
 ## Licence
 
-No licence file has been added yet, so all rights are reserved until one is chosen. Third-party data remains under the licences listed above.
+Released under the [MIT License](LICENSE) © 2026 Abdulsamad Mohamed Hussein. You are free to use, modify and redistribute the code, provided the copyright notice and permission notice are kept.
+
+The MIT licence covers the source code in this repository only. Third-party data and services keep their own terms, as listed under [data sources and attribution](#data-sources-and-attribution) — notably OpenStreetMap (ODbL 1.0), TomTom, Open-Meteo (CC BY 4.0) and the METR-LA / PEMS-BAY benchmarks (CC BY 4.0). Attribution shown in the UI must stay in place.
