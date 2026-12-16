@@ -267,7 +267,7 @@ Never edit production tables by hand: change `app/models.py`, generate a migrati
 - **OpenStreetMap** — map tiles, road geometry and place data, © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright). Attribution is shown in the UI and required on any reuse.
 - **TomTom** — live flow speeds via Flow Segment Data; live readings carry the provider credit.
 - **Open-Meteo** — weather observations and forecasts, CC BY 4.0.
-- **Photon and Nominatim** — address search and geocoding; both are public services with usage policies, so requests are polite and biased to Kenya.
+- **Photon and Nominatim** — address search and geocoding; both are public services with usage policies, so requests are polite and biased to Kenya. Journey searches try Nominatim first, fall back to Photon when it is busy or rate limiting, and cache each resolved place for ten minutes, so one throttled provider cannot stop a journey.
 - **OSRM demonstration server** — suitable for light development use only; set `GOOGLE_MAPS_API_KEY` or host your own instance before relying on it.
 - **METR-LA / PEMS-BAY** — research benchmarks, CC BY 4.0, doi 10.5281/zenodo.5146275.
 
