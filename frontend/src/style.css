@@ -81,3 +81,10 @@ button { transition:transform .18s ease,box-shadow .18s ease,filter .18s ease; }
 button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 10px 24px rgba(25,189,145,.18); filter:brightness(1.05); }
 .predictions-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .model-select { background:#0e1b22; color:#cfe6ef; border:1px solid rgba(92,143,165,.3); border-radius:8px; padding:6px 10px; font-size:11px; cursor:pointer; }
+.place-field { position: relative; }
+.place-options { position:absolute; top:100%; left:0; right:0; z-index:20; margin:4px 0 0; padding:4px; list-style:none; background:#0c1e2b; border:1px solid #254a63; border-radius:9px; box-shadow:0 16px 32px rgba(0,0,0,.42); max-height:240px; overflow-y:auto; }
+.place-options li { display:grid; gap:2px; padding:8px 10px; border-radius:6px; cursor:pointer; }
+.place-options li span { color:#dbeaf1; font-size:12px; }
+.place-options li small { color:#6a8ea0; font-size:10px; }
+.place-options li:hover, .place-options li.active { background:#12384a; }
+.place-notice { margin:6px 0 0; font-size:10px; color:#e6b56b; }

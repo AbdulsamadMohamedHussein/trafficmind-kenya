@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import GoogleRouteMap from "./maps/GoogleRouteMap";
+import PlaceAutocomplete from "./components/PlaceAutocomplete";
 import "./style.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
@@ -257,8 +258,20 @@ export default function App() {
           <h2>Plan your journey</h2>
           <p className="muted">Search for driving routes anywhere in Kenya.</p>
           <form onSubmit={handleSearch}>
-            <label>Starting point<input value={origin} onChange={(event) => setOrigin(event.target.value)} placeholder="Nairobi CBD" required /></label>
-            <label>Destination<input value={destination} onChange={(event) => setDestination(event.target.value)} placeholder="Westlands, Nairobi" required /></label>
+            <PlaceAutocomplete
+              apiKey={GOOGLE_MAPS_KEY}
+              label="Starting point"
+              value={origin}
+              placeholder="Nairobi CBD"
+              onChange={setOrigin}
+            />
+            <PlaceAutocomplete
+              apiKey={GOOGLE_MAPS_KEY}
+              label="Destination"
+              value={destination}
+              placeholder="Westlands, Nairobi"
+              onChange={setDestination}
+            />
             <button type="submit" disabled={busy}>{busy ? "Analyzing journey..." : "Analyze my journey"}</button>
           </form>
           {error && <div className="error-message">{error}</div>}
@@ -416,7 +429,7 @@ export default function App() {
             </div>
           )}
           {route && <div className="notice"><strong>Routing data limitation</strong><p>{route.traffic_note}</p><small>{routeWeather ? "Journey weather is sampled along the route with Open-Meteo, not measured at every road segment." : "Weather shown is measured at the journey origin only."}</small></div>}
-          <div className="notice"><strong>Next development milestone</strong><p>Add Google Places autocomplete once the browser key exists, and connect a licensed Kenyan traffic source. Forecasting models are validated on public benchmark data only and are not served as Kenya predictions.</p></div>
+          <div className="notice"><strong>Next development milestone</strong><p>Connect a licensed Kenyan traffic source so forecasts can be trained on Kenyan observations. Forecasting models are validated on public benchmark data only and are not served as Kenya predictions.</p></div>
         </section>
       </main>
       <footer>
