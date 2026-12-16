@@ -92,27 +92,31 @@ DOCUMENTS: list[dict] = [
 def main() -> None:
     session = SessionLocal()
     service = KnowledgeService()
-    inserted = 0
-    for doc in DOCUMENTS:
-        existing = session.query(KnowledgeDocument).filter_by(document_name=doc["name"]).first()
-        if existing:
-            continue
-        service.ingest(
-            session,
-            name=doc["name"],
-            content=doc["content"],
-            source=doc["source"],
-            publication_date=doc["publication_date"],
+    try:
+        inserted = 0
+        for doc in DOCUMENTS:
+            existing = session.query(KnowledgeDocument).filter_by(document_name=doc["name"]).first()
+            if existing:
+                continue
+            service.ingest(
+                session,
+                name=doc["name"],
+                content=doc["content"],
+                source=doc["source"],
+                publication_date=doc["publication_date"],
+            )
+            inserted += 1
+        # Embed the whole corpus together (also backfills pgvector for documents
+        # seeded before the vector column existed).
+        reindexed = service.reindex(session)
+        print(
+            f"Knowledge base seeded: {inserted} new document(s) added, "
+            f"{reindexed} document(s) re-embedded."
         )
-        inserted += 1
-    # Embed the whole corpus together (also backfills pgvector for documents
-    # seeded before the vector column existed).
-    reindexed = service.reindex(session)
-    print(
-        f"Knowledge base seeded: {inserted} new document(s) added, "
-        f"{reindexed} document(s) re-embedded."
-    )
-    session.close()
+    finally:
+        # Closing rolls back an interrupted run and releases its row locks
+        # immediately, instead of waiting for the process to exit.
+        session.close()
 
 
 if __name__ == "__main__":
