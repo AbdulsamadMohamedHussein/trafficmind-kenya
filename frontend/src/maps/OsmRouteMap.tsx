@@ -23,6 +23,8 @@ type Props = {
   destination: MapPoint | null;
   /** GeoJSON LineString coordinates as [longitude, latitude] pairs. */
   routeCoordinates: [number, number][] | null;
+  /** Routes the user did not pick, drawn as faint guides. */
+  alternativeRoutes: [number, number][][];
   /** Live device position, updated by the browser as the vehicle moves. */
   currentPosition: { latitude: number; longitude: number } | null;
   /** Road pieces coloured by observed live traffic; empty when unavailable. */
@@ -36,7 +38,7 @@ function toLatLng([longitude, latitude]: [number, number]): L.LatLngTuple {
 }
 
 /** Interactive OpenStreetMap view rendered with Leaflet — no API key required. */
-export default function OsmRouteMap({ origin, destination, routeCoordinates, currentPosition, segmentColours }: Props) {
+export default function OsmRouteMap({ origin, destination, routeCoordinates, alternativeRoutes, currentPosition, segmentColours }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -88,6 +90,17 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, cur
     const layer = layerRef.current;
     if (!map || !layer) return;
     layer.clearLayers();
+
+    // Unselected alternatives sit at the bottom so the chosen route reads first.
+    for (const alternative of alternativeRoutes) {
+      if (alternative.length < 2) continue;
+      L.polyline(alternative.map(toLatLng), {
+        color: "#7f9daa",
+        weight: 3,
+        opacity: 0.55,
+        dashArray: "6 8"
+      }).addTo(layer);
+    }
 
     // Congestion bands are drawn wide and underneath, so the thin route line on
     // top still shows the path while the colour shows how busy it really is.
@@ -141,7 +154,7 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, cur
         { padding: [60, 60] }
       );
     }
-  }, [routeCoordinates, origin, destination, segmentColours]);
+  }, [routeCoordinates, alternativeRoutes, origin, destination, segmentColours]);
 
   return (
     <>

@@ -31,6 +31,8 @@ It is built around one rule: **never present data you do not have as if you had 
 ## Highlights
 
 - **Live congestion colours.** Roads turn red where traffic is heavy, amber when busy, and green where the road is flowing, using TomTom Flow Segment Data. A legend and the provider credit sit under the map.
+- **Traffic at a glance.** A summary card counts how many of the measured roads are heavy, busy or flowing, names the worst road with its current and free-flow speed, and stamps the reading time in EAT. When the provider cannot measure a road it is left out of the count, not guessed.
+- **Choose between route alternatives.** When the routing provider offers more than one line, they appear as cards with duration, distance and the extra minutes over the fastest. Picking one re-draws the map, the matched roads, the live colours, the weather samples and the forecasts for that route; the routes you did not pick stay on the map as faint dashed guides.
 - **Roads on your route, not just a line.** The route is matched against 3,210 Nairobi road segments in PostGIS with a geodesic buffer, and the matched segments are returned with their geometry so they can be drawn.
 - **Journey planning with live position.** Alternatives from your start point, arrival clock time in EAT (UTC+3), and optional browser geolocation tracking that re-routes from where the vehicle actually is once it has moved 200 m, at most once a minute.
 - **Weather along the route.** Open-Meteo is sampled at the origin, along the geometry and at the destination, with a journey summary.

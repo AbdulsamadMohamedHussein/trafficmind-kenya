@@ -190,6 +190,7 @@ export default function App() {
   const [routeSegments, setRouteSegments] = useState<RouteSegmentsResponse | null>(null);
   const [liveFlow, setLiveFlow] = useState<LiveFlowResponse | null>(null);
   const [flowMessage, setFlowMessage] = useState("");
+  const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [predictionStatus, setPredictionStatus] = useState<PredictionStatus | null>(null);
   const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
   const [selectedModel, setSelectedModel] = useState("gradient-boosting");
@@ -276,6 +277,78 @@ export default function App() {
       .catch(() => setStoredBatch(null));
   }, [selectedModel, lastSegmentIds]);
 
+  /**
+   * Load weather, matched roads, forecasts and live colours for one route
+   * option. Reused both for a fresh search and for switching between the
+   * provider's alternatives, so choosing a route reloads everything that
+   * depends on its geometry.
+   */
+  async function loadJourneyDetails(data: RouteResponse, index: number) {
+    const geometry = data.routes[index]?.geometry.coordinates ?? [];
+    // The previous choice's data must not linger while the new one loads.
+    setWeather(null);
+    setRouteWeather(null);
+    setRouteSegments(null);
+    setSegmentPredictions(null);
+    setLiveFlow(null);
+    setFlowMessage("");
+    setLastSegmentIds([]);
+
+    let routeWeatherLoaded = false;
+    if (geometry.length > 1) {
+      const routeWeatherResponse = await fetch(`${API_BASE}/api/v1/weather/route`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ coordinates: geometry, samples: 3 })
+      });
+      if (routeWeatherResponse.ok) {
+        setRouteWeather(await routeWeatherResponse.json() as RouteWeatherResponse);
+        routeWeatherLoaded = true;
+      }
+    }
+    if (!routeWeatherLoaded) {
+      const weatherResponse = await fetch(`${API_BASE}/api/v1/weather?latitude=${data.origin.latitude}&longitude=${data.origin.longitude}`);
+      if (weatherResponse.ok) setWeather(await weatherResponse.json() as WeatherResponse);
+    }
+    if (geometry.length === 0) return;
+
+    const segmentsResponse = await fetch(`${API_BASE}/api/v1/routes/segments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ coordinates: geometry })
+    });
+    if (!segmentsResponse.ok) return;
+
+    const segmentsData = await segmentsResponse.json() as RouteSegmentsResponse;
+    setRouteSegments(segmentsData);
+    const segmentIds = segmentsData.segments.map((segment) => segment.road_segment_id);
+    setLastSegmentIds(segmentIds);
+    if (segmentIds.length === 0) return;
+
+    const predictionsResponse = await fetch(`${API_BASE}/api/v1/predictions/for-segments?model=${encodeURIComponent(selectedModel)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ segment_ids: segmentIds })
+    });
+    if (predictionsResponse.ok) {
+      setSegmentPredictions(await predictionsResponse.json() as SegmentPredictionsResponse);
+    }
+    // Live congestion colours. A missing provider key answers 503, and the
+    // message is shown instead of colouring roads from a guess.
+    try {
+      const flowResponse = await fetch(`${API_BASE}/api/v1/traffic/flow?segment_ids=${segmentIds.join(",")}`);
+      const flowData = await flowResponse.json() as LiveFlowResponse & { detail?: string };
+      if (flowResponse.ok) {
+        setLiveFlow(flowData);
+        setFlowMessage("");
+      } else {
+        setFlowMessage(flowData.detail || "Live traffic colours are unavailable.");
+      }
+    } catch {
+      setFlowMessage("The live traffic service could not be reached.");
+    }
+  }
+
   async function runRouteSearch(originCoordinates?: LivePosition) {
     setBusy(true);
     setError("");
@@ -305,66 +378,19 @@ export default function App() {
       const data = await response.json() as RouteResponse & { detail?: string };
       if (!response.ok) throw new Error(data.detail || "Route search failed.");
       setRoute(data);
-
-      const geometry = data.routes[0]?.geometry.coordinates ?? [];
-      let routeWeatherLoaded = false;
-      if (geometry.length > 1) {
-        const routeWeatherResponse = await fetch(`${API_BASE}/api/v1/weather/route`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ coordinates: geometry, samples: 3 })
-        });
-        if (routeWeatherResponse.ok) {
-          setRouteWeather(await routeWeatherResponse.json() as RouteWeatherResponse);
-          routeWeatherLoaded = true;
-        }
-      }
-      if (!routeWeatherLoaded) {
-        const weatherResponse = await fetch(`${API_BASE}/api/v1/weather?latitude=${data.origin.latitude}&longitude=${data.origin.longitude}`);
-        if (weatherResponse.ok) setWeather(await weatherResponse.json() as WeatherResponse);
-      }
-      if (geometry.length > 1) {
-        const segmentsResponse = await fetch(`${API_BASE}/api/v1/routes/segments`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ coordinates: geometry })
-        });
-        if (segmentsResponse.ok) {
-          const segmentsData = await segmentsResponse.json() as RouteSegmentsResponse;
-          setRouteSegments(segmentsData);
-          const segmentIds = segmentsData.segments.map((segment) => segment.road_segment_id);
-          setLastSegmentIds(segmentIds);
-          if (segmentIds.length > 0) {
-            const predictionsResponse = await fetch(`${API_BASE}/api/v1/predictions/for-segments?model=${encodeURIComponent(selectedModel)}`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ segment_ids: segmentIds })
-            });
-            if (predictionsResponse.ok) {
-              setSegmentPredictions(await predictionsResponse.json() as SegmentPredictionsResponse);
-            }
-            // Live congestion colours. A missing provider key answers 503, and
-            // the message is shown instead of colouring roads from a guess.
-            try {
-              const flowResponse = await fetch(`${API_BASE}/api/v1/traffic/flow?segment_ids=${segmentIds.join(",")}`);
-              const flowData = await flowResponse.json() as LiveFlowResponse & { detail?: string };
-              if (flowResponse.ok) {
-                setLiveFlow(flowData);
-                setFlowMessage("");
-              } else {
-                setFlowMessage(flowData.detail || "Live traffic colours are unavailable.");
-              }
-            } catch {
-              setFlowMessage("The live traffic service could not be reached.");
-            }
-          }
-        }
-      }
+      setSelectedRouteIndex(0);
+      await loadJourneyDetails(data, 0);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "An unexpected error occurred.");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function selectRoute(index: number) {
+    if (!route || index === selectedRouteIndex) return;
+    setSelectedRouteIndex(index);
+    await loadJourneyDetails(route, index);
   }
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
@@ -404,7 +430,12 @@ export default function App() {
     }
   }
 
-  const selectedRoute = route?.routes[0];
+  const selectedRoute = route?.routes[selectedRouteIndex] ?? route?.routes[0];
+  // Everything except the chosen route is drawn as a faint guide line.
+  const routeAlternatives = (route?.routes ?? [])
+    .filter((_, index) => index !== selectedRouteIndex)
+    .map((option) => option.geometry.coordinates);
+  const fastestDuration = route ? Math.min(...route.routes.map((option) => option.duration_s)) : 0;
 
   // Only roads the provider actually measured get coloured; the rest stay
   // uncoloured rather than being painted with an assumption.
@@ -413,6 +444,36 @@ export default function App() {
     if (!matched) return [];
     return matched.geometry.map((coordinates) => ({ coordinates, congestion: flow.congestion }));
   });
+
+  const flowSegments = liveFlow?.segments ?? [];
+  const bandCounts: Record<CongestionLevel, number> = {
+    heavy: flowSegments.filter((segment) => segment.congestion === "heavy").length,
+    moderate: flowSegments.filter((segment) => segment.congestion === "moderate").length,
+    light: flowSegments.filter((segment) => segment.congestion === "light").length,
+    free_flow: flowSegments.filter((segment) => segment.congestion === "free_flow").length
+  };
+  const worstFlow = flowSegments.reduce<LiveFlowSegment | null>((worst, segment) => {
+    if (!worst) return segment;
+    const share = segment.current_speed_kmh / segment.free_flow_speed_kmh;
+    const worstShare = worst.current_speed_kmh / worst.free_flow_speed_kmh;
+    return share < worstShare ? segment : worst;
+  }, null);
+  const worstBand: CongestionLevel =
+    bandCounts.heavy > 0 ? "heavy"
+      : bandCounts.moderate > 0 ? "moderate"
+        : bandCounts.light > 0 ? "light" : "free_flow";
+  const flowHeadline =
+    bandCounts.heavy > 0 ? `Heavy traffic on ${bandCounts.heavy} of ${flowSegments.length} roads`
+      : bandCounts.moderate > 0 ? `Traffic is building on ${bandCounts.moderate} of ${flowSegments.length} roads`
+        : `All ${flowSegments.length} measured roads are flowing`;
+  const flowUpdatedAt = liveFlow
+    ? new Intl.DateTimeFormat("en-GB", {
+        timeZone: EAST_AFRICA_TIME_ZONE,
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).format(new Date(liveFlow.observed_at))
+    : "";
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -496,6 +557,7 @@ export default function App() {
             origin={route?.origin ?? null}
             destination={route?.destination ?? null}
             routeCoordinates={selectedRoute?.geometry.coordinates ?? null}
+            alternativeRoutes={routeAlternatives}
             currentPosition={currentPosition}
             segmentColours={segmentColours}
           />
@@ -504,6 +566,35 @@ export default function App() {
         <section className="panel results-panel">
           <p className="eyebrow">JOURNEY INTELLIGENCE</p>
           <h2>Journey analysis</h2>
+          {route && route.routes.length === 1 && (
+            <p className="route-options-note">
+              The routing provider returned a single route for this trip, so there is no alternative to choose from.
+            </p>
+          )}
+          {route && route.routes.length > 1 && (
+            <div className="route-options" role="group" aria-label="Route options">
+              {route.routes.slice(0, 4).map((option, index) => {
+                const extraMinutes = Math.round((option.duration_s - fastestDuration) / 60);
+                const active = index === selectedRouteIndex;
+                return (
+                  <button
+                    type="button"
+                    key={`route-option-${index}`}
+                    className={`route-option${active ? " active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => void selectRoute(index)}
+                  >
+                    <span className="route-option-title">Option {index + 1}</span>
+                    <strong>{Math.round(option.duration_s / 60)} min</strong>
+                    <small>
+                      {(option.distance_m / 1000).toFixed(1)} km
+                      {extraMinutes > 0 ? ` · +${extraMinutes} min` : " · fastest"}
+                    </small>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {selectedRoute ? (
             <div className="result-highlight">
               <span>Estimated route duration</span>
@@ -512,6 +603,24 @@ export default function App() {
               <small>{selectedRoute.name ? `${selectedRoute.name} · ` : ""}{(selectedRoute.distance_m / 1000).toFixed(1)} km distance</small>
             </div>
           ) : <p className="muted">Enter your starting point and destination to calculate a route.</p>}
+          {flowSegments.length > 0 && (
+            <div className={`traffic-summary band-${worstBand}`}>
+              <p className="eyebrow">LIVE TRAFFIC ON THIS ROUTE</p>
+              <strong>{flowHeadline}</strong>
+              {worstFlow && (
+                <small>
+                  Worst now: {worstFlow.road_name} at {Math.round(worstFlow.current_speed_kmh)} km/h
+                  (free flow {Math.round(worstFlow.free_flow_speed_kmh)} km/h)
+                </small>
+              )}
+              <small className="traffic-updated">
+                Read at {flowUpdatedAt} EAT from {liveFlow?.provider ?? "the live provider"}
+                {routeSegments && routeSegments.segments.length > flowSegments.length
+                  ? ` · measured on ${flowSegments.length} of ${routeSegments.segments.length} matched roads`
+                  : ""}
+              </small>
+            </div>
+          )}
           <div className="metric-grid">
             {routeWeather ? (
               <>
