@@ -23,7 +23,7 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models import TrafficPrediction
@@ -314,48 +314,43 @@ class BenchmarkPredictionService:
             )
         return results
 
-    def store_predictions(
+    def replace_predictions(
         self,
         session: Session,
-        road_segment_id: int,
-        predictions: list[PredictionResult],
-        prediction_timestamp: datetime | None = None,
-    ) -> int:
-        """Persist predictions to the traffic_predictions table.
+        batch: list[tuple[int, list[PredictionResult]]],
+        prediction_timestamp: datetime,
+    ) -> tuple[int, int]:
+        """Replace this model family's stored snapshot in a single transaction.
 
-        Predictions are stored with the benchmark model version so they can
-        never be confused with Kenyan predictions. Returns the number of rows
-        inserted (duplicates per the unique constraint are skipped).
+        Every stored row for the family is deleted and the new batch inserted
+        inside one transaction, so a failure at any point leaves the previous
+        snapshot in place instead of a half-written replacement. Returns
+        ``(rows_deleted, rows_inserted)``.
         """
-        if prediction_timestamp is None:
-            prediction_timestamp = datetime.now(timezone.utc)
-        inserted = 0
-        for prediction in predictions:
-            existing = session.execute(
-                select(TrafficPrediction.id).where(
-                    TrafficPrediction.road_segment_id == road_segment_id,
-                    TrafficPrediction.prediction_timestamp == prediction_timestamp,
-                    TrafficPrediction.forecast_horizon == prediction.horizon_minutes,
-                    TrafficPrediction.model_version == prediction.model_version,
+        rows: list[TrafficPrediction] = []
+        for road_segment_id, predictions in batch:
+            for prediction in predictions:
+                rows.append(
+                    TrafficPrediction(
+                        road_segment_id=road_segment_id,
+                        prediction_timestamp=prediction_timestamp,
+                        forecast_horizon=prediction.horizon_minutes,
+                        predicted_speed_kmh=prediction.predicted_speed_kmh,
+                        predicted_congestion=prediction.predicted_congestion,
+                        confidence=None,
+                        model_version=prediction.model_version,
+                    )
                 )
-            ).scalar_one_or_none()
-            if existing is not None:
-                continue
-            session.add(
-                TrafficPrediction(
-                    road_segment_id=road_segment_id,
-                    prediction_timestamp=prediction_timestamp,
-                    forecast_horizon=prediction.horizon_minutes,
-                    predicted_speed_kmh=prediction.predicted_speed_kmh,
-                    predicted_congestion=prediction.predicted_congestion,
-                    confidence=None,
-                    model_version=prediction.model_version,
+        deleted = session.execute(
+            delete(TrafficPrediction).where(
+                TrafficPrediction.model_version.like(
+                    f"{BENCHMARK_DATASET}-{self.model_name}-%"
                 )
             )
-            inserted += 1
-        if inserted:
-            session.commit()
-        return inserted
+        ).rowcount
+        session.add_all(rows)
+        session.commit()
+        return deleted, len(rows)
 
 
 def get_stored_predictions(

@@ -20,13 +20,12 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from app.database import SessionLocal
-from app.models import RoadSegment, TrafficPrediction
+from app.models import RoadSegment
 from app.services.prediction import (
     AVAILABLE_MODELS,
-    BENCHMARK_DATASET,
     BenchmarkPredictionService,
     PredictionResult,
 )
@@ -68,29 +67,17 @@ def main() -> None:
         )
     print(f"Generated predictions for {len(batch)} segments.")
 
-    # Replace this family's previous snapshot rather than appending a new copy.
-    replaced = session.execute(
-        delete(TrafficPrediction).where(
-            TrafficPrediction.model_version.like(f"{BENCHMARK_DATASET}-{args.model}-%")
-        )
-    ).rowcount
-    session.commit()
-    print(f"Replaced {replaced} previous {args.model} predictions.")
-
-    total_inserted = 0
-    for processed, (segment_id, predictions) in enumerate(batch, start=1):
-        total_inserted += service.store_predictions(
-            session,
-            road_segment_id=segment_id,
-            predictions=predictions,
-            prediction_timestamp=now,
-        )
-        if processed % 500 == 0:
-            print(f"  stored {processed}/{len(batch)} segments, inserted {total_inserted} rows...")
-
+    # One transaction covers the delete and the inserts: a failure at any point
+    # rolls the whole replacement back, so the family keeps serving its previous
+    # snapshot instead of a half-written one.
+    replaced, inserted = service.replace_predictions(
+        session,
+        batch=batch,
+        prediction_timestamp=now,
+    )
     print(
         f"Done. Model {args.model}: processed {len(batch)} segments, "
-        f"stored {total_inserted} new predictions."
+        f"replaced {replaced} previous predictions with {inserted} new ones."
     )
     session.close()
 
