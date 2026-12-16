@@ -181,6 +181,34 @@ const REROUTE_DISTANCE_KM = 0.2;
 /** ...and at most this often, so a fast drive cannot flood the routing provider. */
 const REROUTE_INTERVAL_MS = 60_000;
 
+/** Placeholder rows shown while a section's data is still in flight. */
+function SkeletonRows({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="sample-list" aria-hidden="true">
+      {Array.from({ length: rows }, (_, index) => (
+        <div className="sample-row skeleton-row" key={index}>
+          <span className="skeleton skeleton-line" />
+          <span className="skeleton skeleton-pill" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Placeholder tiles so the weather grid never shows bare "--" while loading. */
+function SkeletonMetrics() {
+  return (
+    <div className="metric-grid" aria-hidden="true">
+      {[0, 1, 2, 3].map((index) => (
+        <div className="metric" key={index}>
+          <span className="skeleton skeleton-label" />
+          <strong className="skeleton skeleton-value" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function App() {
   const [origin, setOrigin] = useState("Jomo Kenyatta International Airport, Nairobi");
   const [destination, setDestination] = useState("Westlands, Nairobi");
@@ -191,6 +219,7 @@ export default function App() {
   const [liveFlow, setLiveFlow] = useState<LiveFlowResponse | null>(null);
   const [flowMessage, setFlowMessage] = useState("");
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
+  const [detailsBusy, setDetailsBusy] = useState(false);
   const [predictionStatus, setPredictionStatus] = useState<PredictionStatus | null>(null);
   const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
   const [selectedModel, setSelectedModel] = useState("gradient-boosting");
@@ -284,6 +313,15 @@ export default function App() {
    * depends on its geometry.
    */
   async function loadJourneyDetails(data: RouteResponse, index: number) {
+    setDetailsBusy(true);
+    try {
+      await fetchJourneyDetails(data, index);
+    } finally {
+      setDetailsBusy(false);
+    }
+  }
+
+  async function fetchJourneyDetails(data: RouteResponse, index: number) {
     const geometry = data.routes[index]?.geometry.coordinates ?? [];
     // The previous choice's data must not linger while the new one loads.
     setWeather(null);
@@ -531,6 +569,7 @@ export default function App() {
               <input value={assistantQuestion} onChange={(event) => setAssistantQuestion(event.target.value)} placeholder="e.g. What is the speed limit on the Expressway?" />
               <button type="submit" disabled={assistantBusy}>{assistantBusy ? "Searching..." : "Ask"}</button>
             </form>
+            {assistantBusy && <SkeletonRows rows={2} />}
             {assistantAnswer && (
               <div className="assistant-answer">
                 <p className="assistant-question">Q: {assistantAnswer.question}</p>
@@ -602,6 +641,12 @@ export default function App() {
               <small className="arrival-time">Expected arrival {arrivalTimeLabel(selectedRoute.duration_s)} EAT (leaving now)</small>
               <small>{selectedRoute.name ? `${selectedRoute.name} · ` : ""}{(selectedRoute.distance_m / 1000).toFixed(1)} km distance</small>
             </div>
+          ) : busy ? (
+            <div className="result-highlight" aria-hidden="true">
+              <span className="skeleton skeleton-line" />
+              <strong className="skeleton skeleton-value-lg" />
+              <small className="skeleton skeleton-line" />
+            </div>
           ) : <p className="muted">Enter your starting point and destination to calculate a route.</p>}
           {flowSegments.length > 0 && (
             <div className={`traffic-summary band-${worstBand}`}>
@@ -621,23 +666,25 @@ export default function App() {
               </small>
             </div>
           )}
-          <div className="metric-grid">
-            {routeWeather ? (
-              <>
-                <div className="metric"><span>Temperature (journey avg)</span><strong>{formatNumber(routeWeather.summary.temperature_c_avg, " °C")}</strong></div>
-                <div className="metric"><span>Rain probability (max)</span><strong>{formatNumber(routeWeather.summary.precipitation_probability_max, " %")}</strong></div>
-                <div className="metric"><span>Rainfall (max)</span><strong>{formatNumber(routeWeather.summary.precipitation_mm_max, " mm")}</strong></div>
-                <div className="metric"><span>Wind speed (max)</span><strong>{formatNumber(routeWeather.summary.wind_speed_kmh_max, " km/h")}</strong></div>
-              </>
-            ) : (
-              <>
-                <div className="metric"><span>Temperature</span><strong>{weather?.current?.temperature_2m ?? "--"}{weather?.current?.temperature_2m !== undefined ? " °C" : ""}</strong></div>
-                <div className="metric"><span>Rainfall</span><strong>{weather?.current?.precipitation ?? "--"}{weather?.current?.precipitation !== undefined ? " mm" : ""}</strong></div>
-                <div className="metric"><span>Wind speed</span><strong>{weather?.current?.wind_speed_10m ?? "--"}{weather?.current?.wind_speed_10m !== undefined ? " km/h" : ""}</strong></div>
-                <div className="metric"><span>Humidity</span><strong>{weather?.current?.relative_humidity_2m ?? "--"}{weather?.current?.relative_humidity_2m !== undefined ? " %" : ""}</strong></div>
-              </>
-            )}
-          </div>
+          {routeWeather ? (
+            <div className="metric-grid">
+              <div className="metric"><span>Temperature (journey avg)</span><strong>{formatNumber(routeWeather.summary.temperature_c_avg, " °C")}</strong></div>
+              <div className="metric"><span>Rain probability (max)</span><strong>{formatNumber(routeWeather.summary.precipitation_probability_max, " %")}</strong></div>
+              <div className="metric"><span>Rainfall (max)</span><strong>{formatNumber(routeWeather.summary.precipitation_mm_max, " mm")}</strong></div>
+              <div className="metric"><span>Wind speed (max)</span><strong>{formatNumber(routeWeather.summary.wind_speed_kmh_max, " km/h")}</strong></div>
+            </div>
+          ) : weather ? (
+            <div className="metric-grid">
+              <div className="metric"><span>Temperature</span><strong>{formatNumber(weather.current?.temperature_2m, " °C")}</strong></div>
+              <div className="metric"><span>Rainfall</span><strong>{formatNumber(weather.current?.precipitation, " mm")}</strong></div>
+              <div className="metric"><span>Wind speed</span><strong>{formatNumber(weather.current?.wind_speed_10m, " km/h")}</strong></div>
+              <div className="metric"><span>Humidity</span><strong>{formatNumber(weather.current?.relative_humidity_2m, " %")}</strong></div>
+            </div>
+          ) : route && (busy || detailsBusy) ? (
+            <SkeletonMetrics />
+          ) : route ? (
+            <p className="empty-state">Weather could not be loaded for this journey. The route itself is still shown.</p>
+          ) : null}
           {routeWeather && (
             <div className="weather-route">
               <p className="eyebrow">WEATHER ALONG THE ROUTE</p>
@@ -656,7 +703,7 @@ export default function App() {
               <p className="map-disclaimer">Sampled with Open-Meteo at {routeWeather.sample_count} evenly spaced points along the route geometry.</p>
             </div>
           )}
-          {routeSegments && routeSegments.segments.length > 0 && (
+          {routeSegments && routeSegments.segments.length > 0 ? (
             <div className="road-route">
               <p className="eyebrow">ROADS ON THIS ROUTE</p>
               <div className="sample-list">
@@ -672,8 +719,15 @@ export default function App() {
               </div>
               <p className="map-disclaimer">Matched against OpenStreetMap road segments within a 40 m buffer. Route geometry is not stored.</p>
             </div>
-          )}
-          {liveFlow && liveFlow.segments.length > 0 && (
+          ) : route && (busy || detailsBusy) ? (
+            <div className="road-route">
+              <p className="eyebrow">ROADS ON THIS ROUTE</p>
+              <SkeletonRows />
+            </div>
+          ) : route && routeSegments ? (
+            <p className="empty-state">No OpenStreetMap road segments matched this route, so there are no roads to colour for this trip.</p>
+          ) : null}
+          {liveFlow && liveFlow.segments.length > 0 ? (
             <div className="road-route">
               <p className="eyebrow">LIVE TRAFFIC NOW <span className="demo-tag">TOMTOM</span></p>
               <div className="sample-list">
@@ -690,9 +744,15 @@ export default function App() {
               </div>
               <p className="map-disclaimer">Live TomTom flow readings for the roads on this route. The congestion band compares the current speed with the road's free-flow speed.</p>
             </div>
-          )}
-          {!liveFlow && flowMessage && <p className="map-disclaimer">{flowMessage}</p>}
-          {segmentPredictions && segmentPredictions.segments.length > 0 && (
+          ) : route && (busy || detailsBusy) ? (
+            <div className="road-route">
+              <p className="eyebrow">LIVE TRAFFIC NOW <span className="demo-tag">TOMTOM</span></p>
+              <SkeletonRows rows={2} />
+            </div>
+          ) : flowMessage ? (
+            <p className="empty-state">{flowMessage}</p>
+          ) : null}
+          {segmentPredictions && segmentPredictions.segments.length > 0 ? (
             <div className="road-route">
               <div className="predictions-header">
                 <p className="eyebrow">PREDICTED SPEEDS <span className="demo-tag">BENCHMARK DEMO</span></p>
@@ -740,7 +800,12 @@ export default function App() {
               )}
               <p className="map-disclaimer">{segmentPredictions.disclaimer}</p>
             </div>
-          )}
+          ) : route && (busy || detailsBusy) ? (
+            <div className="road-route">
+              <p className="eyebrow">PREDICTED SPEEDS <span className="demo-tag">BENCHMARK DEMO</span></p>
+              <SkeletonRows rows={2} />
+            </div>
+          ) : null}
           {route && <div className="notice"><strong>Routing data limitation</strong><p>{route.traffic_note}</p><small>{routeWeather ? "Journey weather is sampled along the route with Open-Meteo, not measured at every road segment." : "Weather shown is measured at the journey origin only."}</small></div>}
           <div className="notice"><strong>Next development milestone</strong><p>Connect a licensed Kenyan traffic source so forecasts can be trained on Kenyan observations. Forecasting models are validated on public benchmark data only and are not served as Kenya predictions.</p></div>
         </section>

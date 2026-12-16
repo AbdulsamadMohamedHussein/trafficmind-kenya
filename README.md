@@ -38,6 +38,7 @@ It is built around one rule: **never present data you do not have as if you had 
 - **Weather along the route.** Open-Meteo is sampled at the origin, along the geometry and at the destination, with a journey summary.
 - **Benchmark forecasts beside your route.** Gradient boosting, LSTM and STGCN speed forecasts are shown as `BENCHMARK DEMO`, because they are trained on US freeway data, not Kenyan observations.
 - **Grounded assistant.** Retrieval-augmented answers over local Kenyan road-safety documents, with the source list shown.
+- **No blank panels.** While a request is in flight the affected sections show skeletons instead of empty boxes or `--` tiles, and when a provider genuinely has nothing to say the page says so in plain language — "No OpenStreetMap road segments matched this route", "Weather could not be loaded for this journey", or the exact reason live colours are unavailable.
 
 ## How the congestion colours work
 
