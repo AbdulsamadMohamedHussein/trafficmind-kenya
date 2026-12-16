@@ -1,33 +1,44 @@
 """Generate and store benchmark predictions for all Nairobi road segments.
 
-This demonstrates the full prediction pipeline end-to-end: load the benchmark
+This demonstrates the full prediction pipeline end-to-end: load a benchmark
 model, generate predictions for every road segment, and persist them to the
 traffic_predictions table. Every stored row carries a benchmark model version
 so it can never be mistaken for a Kenyan prediction.
 
-Run from the project root:
-    backend/.venv/Scripts/python.exe -m app.jobs.generate_predictions
+Run from the backend directory:
+    .venv\\Scripts\\python.exe -m app.jobs.generate_predictions --model lstm
+
+Model families: gradient-boosting (default), lstm, stgcn.
 """
 
 from __future__ import annotations
 
+import argparse
 from datetime import datetime, timezone
 
 from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.models import RoadSegment
-from app.services.prediction import BenchmarkPredictionService
+from app.services.prediction import AVAILABLE_MODELS, BenchmarkPredictionService
 
 
 def main() -> None:
-    session = SessionLocal()
-    service = BenchmarkPredictionService()
-    service.load()
+    parser = argparse.ArgumentParser(description="Generate and store benchmark predictions.")
+    parser.add_argument(
+        "--model",
+        choices=AVAILABLE_MODELS,
+        default="gradient-boosting",
+        help="Forecaster family whose checkpoints are served (default: gradient-boosting)",
+    )
+    args = parser.parse_args()
 
-    segments = session.execute(
-        select(RoadSegment.id, RoadSegment.speed_limit_kmh)
-    ).all()
+    session = SessionLocal()
+    service = BenchmarkPredictionService(model_name=args.model)
+    service.load()
+    print(f"Using model: {args.model}")
+
+    segments = session.execute(select(RoadSegment.id, RoadSegment.speed_limit_kmh)).all()
 
     now = datetime.now(timezone.utc)
     total_inserted = 0
@@ -50,7 +61,10 @@ def main() -> None:
         if processed % 500 == 0:
             print(f"  processed {processed}/{len(segments)} segments, inserted {total_inserted} rows...")
 
-    print(f"Done. Processed {processed} segments, stored {total_inserted} new predictions.")
+    print(
+        f"Done. Model {args.model}: processed {processed} segments, "
+        f"stored {total_inserted} new predictions."
+    )
     session.close()
 
 
