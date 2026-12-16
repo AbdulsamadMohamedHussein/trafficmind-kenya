@@ -75,6 +75,21 @@ type SegmentPredictionsResponse = {
   }[];
 };
 
+type StoredPrediction = {
+  horizon_minutes: number;
+  predicted_speed_kmh: number;
+  predicted_congestion: string;
+  model_version: string;
+  prediction_timestamp: string;
+};
+
+type StoredPredictionsResponse = {
+  road_segment_id: number;
+  road_name: string;
+  model: string | null;
+  predictions: StoredPrediction[];
+};
+
 type AssistantSource = {
   id: number;
   document_name: string;
@@ -120,6 +135,7 @@ export default function App() {
   const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
   const [selectedModel, setSelectedModel] = useState("gradient-boosting");
   const [lastSegmentIds, setLastSegmentIds] = useState<number[]>([]);
+  const [storedBatch, setStoredBatch] = useState<StoredPredictionsResponse | null>(null);
   const [assistantQuestion, setAssistantQuestion] = useState("");
   const [assistantAnswer, setAssistantAnswer] = useState<AssistantResponse | null>(null);
   const [assistantBusy, setAssistantBusy] = useState(false);
@@ -147,6 +163,20 @@ export default function App() {
         if (data) setSegmentPredictions(data as SegmentPredictionsResponse);
       })
       .catch(() => { /* ignore transient errors */ });
+  }, [selectedModel, lastSegmentIds]);
+
+  // Read back the persisted batch the batch job wrote for the first matched
+  // segment, so the UI demonstrates the storage path and not just live inference.
+  useEffect(() => {
+    const segmentId = lastSegmentIds[0];
+    if (segmentId === undefined) {
+      setStoredBatch(null);
+      return;
+    }
+    fetch(`${API_BASE}/api/v1/predictions/segments/${segmentId}?model=${encodeURIComponent(selectedModel)}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => setStoredBatch(data as StoredPredictionsResponse | null))
+      .catch(() => setStoredBatch(null));
   }, [selectedModel, lastSegmentIds]);
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
@@ -401,6 +431,23 @@ export default function App() {
                   </div>
                 ))}
               </div>
+              {storedBatch && storedBatch.predictions.length > 0 && (
+                <div className="stored-batch">
+                  <p className="eyebrow">PERSISTED BATCH <span className="demo-tag">TRAFFIC_PREDICTIONS</span></p>
+                  <div className="sample-row">
+                    <span>{storedBatch.road_name}</span>
+                    <strong>
+                      {storedBatch.predictions
+                        .map((pred) => `${pred.horizon_minutes}m: ${pred.predicted_speed_kmh.toFixed(0)} km/h`)
+                        .join(" · ")}
+                    </strong>
+                    <small>
+                      model {storedBatch.model ?? "newest"} · written{" "}
+                      {new Date(storedBatch.predictions[0].prediction_timestamp).toLocaleString()}
+                    </small>
+                  </div>
+                </div>
+              )}
               <p className="map-disclaimer">{segmentPredictions.disclaimer}</p>
             </div>
           )}
