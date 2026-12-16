@@ -690,7 +690,7 @@ export default function App() {
             currentPosition={currentPosition}
             segmentColours={segmentColours}
           />
-          <p className="map-disclaimer">Base map tiles and road geometry come from OpenStreetMap (ODbL). Road colours appear only when a TomTom live traffic key is configured; otherwise the route stays uncoloured instead of showing guessed congestion.</p>
+          <p className="map-disclaimer">Map: OpenStreetMap data rendered by OpenFreeMap. Road colours appear only when a TomTom live traffic key is configured; otherwise the route stays uncoloured instead of showing guessed congestion.</p>
         </section>
         <section className="panel results-panel" ref={resultsRef} data-tab={resultsTab}>
           <p className="eyebrow">JOURNEY INTELLIGENCE</p>

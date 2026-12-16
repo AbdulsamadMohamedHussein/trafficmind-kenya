@@ -37,23 +37,33 @@ button:disabled { opacity: .6; cursor: wait; }
 .status-row strong { font-size: 10px; }
 .connected { color: #35d9a5; }
 .pending { color: #e6b56b; }
-.map-panel { display: flex; flex-direction: column; }
+/* The map keeps a navigation-app height instead of stretching to match the
+   tall results column, which used to push the route far below the viewport. */
+.map-panel { display: flex; flex-direction: column; align-self: start; }
 .map-heading { display: flex; align-items: center; margin-bottom: 14px; }
 .map-heading h2 { margin-bottom: 0; }
-.map-container { min-height: 520px; flex: 1; overflow: hidden; border-radius: 12px; background: #102536; }
-.map-stage { position: relative; flex: 1; min-height: 520px; border-radius: 12px; overflow: hidden; background: #102536; }
+.map-frame { position: relative; flex: 1; min-height: 520px; border-radius: 12px; overflow: hidden; background: #e9e5df; }
+.map-frame .map-container { position: absolute; inset: 0; min-height: 0; flex: none; border-radius: 0; }
+.map-container { min-height: 520px; flex: 1; overflow: hidden; border-radius: 12px; background: #e9e5df; }
+.map-stage { position: relative; flex: 1; min-height: 520px; border-radius: 12px; overflow: hidden; background: #e9e5df; }
 .map-stage .map-container { position: absolute; inset: 0; min-height: 0; flex: none; border-radius: 0; }
+.maplibregl-map { font: inherit; }
+.map-pin { background: none; border: 0; }
+.map-pin svg { display: block; filter: drop-shadow(0 1px 2px rgba(60, 64, 67, .35)); }
+.map-pin-live { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #ffffff; box-shadow: 0 0 0 1px rgba(60, 64, 67, .3); }
+.maplibregl-ctrl-attrib { font-size: 10px; }
 .traffic-toggle { position: absolute; top: 12px; right: 12px; z-index: 2; padding: 8px 12px; font-size: 11px; font-weight: 700; color: #8cd9c2; background: rgba(8, 24, 36, .92); border: 1px solid #25516a; border-radius: 8px; }
 .map-fallback, .map-setup { flex: 1; min-height: 340px; border: 1px dashed #2b5266; border-radius: 12px; padding: 22px; background: #0a1d2a; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
 .map-setup h3 { margin: 0; font-size: 15px; color: #dff3ee; }
 .map-setup ol { margin: 0; padding-left: 18px; color: #9bb2bf; font-size: 12px; line-height: 1.8; }
 .map-setup code { background: #081824; border: 1px solid #294659; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
 .map-disclaimer { font-size: 10px; line-height: 1.5; color: #849ead; margin: 12px 0 0; }
-.flow-legend { margin-top: 12px; padding: 12px 14px; border: 1px solid #1d394c; border-radius: 10px; background: #0a1d2a; }
-.flow-legend-items { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 9px 0 7px; }
+.flow-legend { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #0c1f2c; border: 1px solid #1d394c; }
+.flow-legend .eyebrow { color: #75a3b9; margin-bottom: 6px; }
+.flow-legend-items { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 6px; }
 .flow-legend-item { display: inline-flex; align-items: center; gap: 6px; color: #cfe4e0; font-size: 11px; }
-.flow-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
-.flow-legend small { color: #849ead; font-size: 10px; line-height: 1.5; }
+.flow-swatch { display: inline-block; width: 16px; height: 5px; border-radius: 3px; flex: none; }
+.flow-legend small { color: #849ead; font-size: 10px; line-height: 1.45; }
 .route-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 16px 0 0; }
 .route-option { display: grid; gap: 3px; text-align: left; padding: 10px 12px; border-radius: 10px; background: #0a1d2a; border: 1px solid #1d394c; color: #d7e7ea; }
 .route-option:hover { border-color: #2c5a70; }
@@ -114,8 +124,8 @@ button:disabled { opacity: .6; cursor: wait; }
 footer { text-align: center; padding: 25px 0 5px; color: #668294; font-size: 9px; letter-spacing: 1.7px; }
 .footer-attribution { display: block; margin-top: 6px; letter-spacing: 0.6px; text-transform: none; color: #5d7a8c; }
 .footer-attribution a { color: #7fb7cf; text-decoration: none; border-bottom: 1px dotted #3d647a; }
-@media (max-width: 1100px) { .dashboard { grid-template-columns: 1fr 1fr; } .map-panel { grid-column: 1 / -1; grid-row: 1; } .map-stage, .map-container, .map-setup, .map-fallback { min-height: 420px; } }
-@media (max-width: 700px) { .app-shell { padding: 12px; } .dashboard { grid-template-columns: 1fr; } .map-panel { grid-column: auto; grid-row: auto; } .map-stage, .map-container, .map-setup, .map-fallback { min-height: 350px; } .status-pill { font-size: 8px; padding: 6px; } }
+@media (max-width: 1100px) { .dashboard { grid-template-columns: 1fr 1fr; } .map-panel { grid-column: 1 / -1; grid-row: 1; } .map-frame, .map-stage, .map-container, .map-setup, .map-fallback { min-height: 420px; } }
+@media (max-width: 700px) { .app-shell { padding: 12px; } .dashboard { grid-template-columns: 1fr; } .map-panel { grid-column: auto; grid-row: auto; } .map-frame, .map-stage, .map-container, .map-setup, .map-fallback { min-height: 350px; } .status-pill { font-size: 8px; padding: 6px; } }
 
 /* Phone pass: the results panel stacks a lot of blocks, so tighten spacing,
    keep every card comfortable to tap, and stop long road names from pushing
@@ -137,9 +147,9 @@ footer { text-align: center; padding: 25px 0 5px; color: #668294; font-size: 9px
   .sample-row strong { font-size: 13px; }
   .sample-row small { line-height: 1.45; }
   .notice { padding: 11px; margin-top: 11px; }
-  .flow-legend { padding: 10px 12px; }
-  .flow-legend-items { gap: 6px 12px; }
-  .map-container, .map-stage, .map-setup, .map-fallback { min-height: 300px; }
+  .flow-legend { padding: 9px 11px; }
+  .flow-legend-items { gap: 5px 11px; }
+  .map-frame, .map-container, .map-stage, .map-setup, .map-fallback { min-height: 300px; }
   footer { font-size: 8px; letter-spacing: 1px; }
   /* These two rows hold a wide label plus a badge, which used to widen the
      page and clip the right edge of every panel on a phone. */

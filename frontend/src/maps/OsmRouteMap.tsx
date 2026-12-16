@@ -1,6 +1,14 @@
 import { useEffect, useRef } from "react";
-import * as L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import {
+  AttributionControl,
+  LngLatBounds,
+  Map as MapLibreMap,
+  Marker as MapLibreMarker,
+  NavigationControl,
+  type ExpressionSpecification,
+  type GeoJSONSource
+} from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 
 export type MapPoint = { name: string; latitude: number; longitude: number };
 
@@ -18,6 +26,21 @@ export const CONGESTION_STYLE: Record<CongestionLevel, { colour: string; label: 
   free_flow: { colour: "#22c55e", label: "Free flow" }
 };
 
+/**
+ * The chosen route is a solid indigo line inside a darker casing, so it stays
+ * readable on a pale basemap and never competes with the red/amber/green
+ * traffic bands that are painted on top of it.
+ */
+const ROUTE_CASING_COLOUR = "#2f27a0";
+const ROUTE_INNER_COLOUR = "#5145e6";
+const ROUTE_CASING_WIDTH = 12;
+const ROUTE_INNER_WIDTH = 7;
+/** Unselected alternatives: pale lilac over a white casing. */
+const ALT_INNER_COLOUR = "#bfb8f5";
+
+/** Key-free vector basemap (OpenStreetMap data via OpenFreeMap). */
+const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+
 type Props = {
   origin: MapPoint | null;
   destination: MapPoint | null;
@@ -31,146 +54,289 @@ type Props = {
   segmentColours: SegmentColour[];
 };
 
-const NAIROBI_CENTER: L.LatLngTuple = [-1.2921, 36.8219];
+const NAIROBI_CENTER: [number, number] = [36.8219, -1.2921];
 
-function toLatLng([longitude, latitude]: [number, number]): L.LatLngTuple {
-  return [latitude, longitude];
+type RouteFeatureCollection = {
+  type: "FeatureCollection";
+  features: {
+    type: "Feature";
+    properties: { congestion?: string };
+    geometry: { type: "LineString"; coordinates: [number, number][] };
+  }[];
+};
+
+function lineCollection(lines: { coordinates: [number, number][]; congestion?: CongestionLevel }[]): RouteFeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: lines
+      .filter((line) => line.coordinates.length > 1)
+      .map((line) => ({
+        type: "Feature",
+        properties: line.congestion ? { congestion: line.congestion } : {},
+        geometry: { type: "LineString", coordinates: line.coordinates }
+      }))
+  };
 }
 
-/** Interactive OpenStreetMap view rendered with Leaflet — no API key required. */
+/** Start marker: white dot with a dark ring. */
+const ORIGIN_SVG =
+  '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.5" fill="#ffffff" stroke="#3c4043" stroke-width="3"/></svg>';
+
+/** Destination marker: red teardrop pin. */
+const DESTINATION_SVG =
+  '<svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><path d="M13 1C6.9 1 2 5.9 2 12c0 8.2 9.8 20.1 10.2 20.6a1 1 0 0 0 1.6 0C14.2 32.1 24 20.2 24 12 24 5.9 19.1 1 13 1Z" fill="#ea4335" stroke="#ffffff" stroke-width="1.5"/><circle cx="13" cy="12" r="4.6" fill="#ffffff"/></svg>';
+
+function markerElement(svg: string, className: string): HTMLDivElement {
+  const element = document.createElement("div");
+  element.className = `map-pin ${className}`;
+  element.innerHTML = svg;
+  return element;
+}
+
+const congestionColour: ExpressionSpecification = [
+  "match",
+  ["get", "congestion"],
+  "heavy",
+  CONGESTION_STYLE.heavy.colour,
+  "moderate",
+  CONGESTION_STYLE.moderate.colour,
+  "light",
+  CONGESTION_STYLE.light.colour,
+  CONGESTION_STYLE.free_flow.colour
+];
+
+/**
+ * Only observed delays are painted over the ribbon. Free-flowing roads keep the
+ * route colour, the way a navigation map draws it — a green wash over the whole
+ * line would hide the route and imply data that is not there.
+ */
+const delayOnlyOpacity: ExpressionSpecification = [
+  "match",
+  ["get", "congestion"],
+  "heavy",
+  1,
+  "moderate",
+  1,
+  0
+];
+
+/** Interactive vector map styled like a modern navigation app — no API key required. */
 export default function OsmRouteMap({ origin, destination, routeCoordinates, alternativeRoutes, currentPosition, segmentColours }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const layerRef = useRef<L.LayerGroup | null>(null);
-  const positionLayerRef = useRef<L.LayerGroup | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const originMarkerRef = useRef<MapLibreMarker | null>(null);
+  const destinationMarkerRef = useRef<MapLibreMarker | null>(null);
+  const positionMarkerRef = useRef<MapLibreMarker | null>(null);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, { center: NAIROBI_CENTER, zoom: 11 });
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL)'
-    }).addTo(map);
-    layerRef.current = L.layerGroup().addTo(map);
-    positionLayerRef.current = L.layerGroup().addTo(map);
+
+    const map = new MapLibreMap({
+      container: containerRef.current,
+      style: BASEMAP_STYLE_URL,
+      center: NAIROBI_CENTER,
+      zoom: 11,
+      dragRotate: false,
+      pitchWithRotate: false,
+      attributionControl: false
+    });
+    map.addControl(new NavigationControl({ showCompass: false }), "bottom-right");
+    map.addControl(new AttributionControl({ compact: true }), "bottom-right");
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
+
+    map.on("load", () => {
+      map.addSource("alternatives", { type: "geojson", data: lineCollection([]) });
+      map.addSource("route", { type: "geojson", data: lineCollection([]) });
+      map.addSource("traffic", { type: "geojson", data: lineCollection([]) });
+
+      map.addLayer({
+        id: "alt-casing",
+        type: "line",
+        source: "alternatives",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#ffffff", "line-width": 8 }
+      });
+      map.addLayer({
+        id: "alt-line",
+        type: "line",
+        source: "alternatives",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ALT_INNER_COLOUR, "line-width": 5 }
+      });
+      map.addLayer({
+        id: "route-casing",
+        type: "line",
+        source: "route",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ROUTE_CASING_COLOUR, "line-width": ROUTE_CASING_WIDTH, "line-opacity": 0.95 }
+      });
+      map.addLayer({
+        id: "route-line",
+        type: "line",
+        source: "route",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ROUTE_INNER_COLOUR, "line-width": ROUTE_INNER_WIDTH }
+      });
+      // Observed congestion paints over the route body, the way a traffic layer
+      // colours the road itself. With no readings the route simply stays blue.
+      map.addLayer({
+        id: "traffic",
+        type: "line",
+        source: "traffic",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": congestionColour, "line-width": ROUTE_INNER_WIDTH, "line-opacity": delayOnlyOpacity }
+      });
+
+      // The chosen route must always sit above the alternatives, even when a
+      // style reload or the basemap's own ordering shuffles them.
+      map.moveLayer("route-casing");
+      map.moveLayer("route-line");
+      map.moveLayer("traffic");
+
+      map.resize();
+    });
+
+    // The map panel is re-laid out when the phone tabs switch, so keep the
+    // canvas in step with its container instead of trusting the first size.
+    const observer = new ResizeObserver(() => map.resize());
+    observer.observe(containerRef.current);
     mapRef.current = map;
-    window.requestAnimationFrame(() => map.invalidateSize());
 
     return () => {
+      observer.disconnect();
+      originMarkerRef.current?.remove();
+      destinationMarkerRef.current?.remove();
+      positionMarkerRef.current?.remove();
+      originMarkerRef.current = null;
+      destinationMarkerRef.current = null;
+      positionMarkerRef.current = null;
       map.remove();
       mapRef.current = null;
-      layerRef.current = null;
-      positionLayerRef.current = null;
     };
   }, []);
 
-  // The live position is drawn on its own layer so a GPS update moves the marker
-  // without redrawing the route or re-fitting the view to its bounds.
+  // Route, alternatives and traffic geometry are pushed as GeoJSON so a data
+  // refresh never rebuilds the map or resets the user's pan and zoom.
   useEffect(() => {
     const map = mapRef.current;
-    const layer = positionLayerRef.current;
-    if (!map || !layer) return;
-    layer.clearLayers();
-    if (!currentPosition) return;
-    L.circleMarker([currentPosition.latitude, currentPosition.longitude], {
-      radius: 9,
-      color: "#041b18",
-      weight: 2,
-      fillColor: "#fbbf24",
-      fillOpacity: 1
-    })
-      .bindTooltip("Your live position")
-      .addTo(layer);
-    map.panTo([currentPosition.latitude, currentPosition.longitude]);
-  }, [currentPosition]);
+    if (!map) return;
 
-  useEffect(() => {
-    const map = mapRef.current;
-    const layer = layerRef.current;
-    if (!map || !layer) return;
-    layer.clearLayers();
+    const apply = () => {
+      const routeSource = map.getSource<GeoJSONSource>("route");
+      const altSource = map.getSource<GeoJSONSource>("alternatives");
+      const trafficSource = map.getSource<GeoJSONSource>("traffic");
+      if (!routeSource || !altSource || !trafficSource) return;
 
-    // Unselected alternatives sit at the bottom so the chosen route reads first.
-    for (const alternative of alternativeRoutes) {
-      if (alternative.length < 2) continue;
-      L.polyline(alternative.map(toLatLng), {
-        color: "#7f9daa",
-        weight: 3,
-        opacity: 0.55,
-        dashArray: "6 8"
-      }).addTo(layer);
-    }
+      routeSource.setData(lineCollection(routeCoordinates && routeCoordinates.length > 1 ? [{ coordinates: routeCoordinates }] : []));
+      altSource.setData(lineCollection(alternativeRoutes.map((coordinates) => ({ coordinates }))));
+      trafficSource.setData(lineCollection(segmentColours.map((piece) => ({ coordinates: piece.coordinates, congestion: piece.congestion }))));
 
-    // Congestion bands are drawn wide and underneath, so the thin route line on
-    // top still shows the path while the colour shows how busy it really is.
-    for (const piece of segmentColours) {
-      if (piece.coordinates.length < 2) continue;
-      L.polyline(piece.coordinates.map(toLatLng), {
-        color: CONGESTION_STYLE[piece.congestion].colour,
-        weight: 9,
-        opacity: 0.85
-      }).addTo(layer);
-    }
+      const points: [number, number][] = routeCoordinates && routeCoordinates.length > 1
+        ? routeCoordinates
+        : [origin, destination]
+            .filter((point): point is MapPoint => Boolean(point))
+            .map((point): [number, number] => [point.longitude, point.latitude]);
 
-    if (routeCoordinates && routeCoordinates.length > 1) {
-      L.polyline(routeCoordinates.map(toLatLng), {
-        color: "#20d6a0",
-        weight: segmentColours.length > 0 ? 2 : 5,
-        opacity: 0.95
-      }).addTo(layer);
-    }
-    if (origin) {
-      L.circleMarker([origin.latitude, origin.longitude], {
-        radius: 8,
-        color: "#041b18",
-        weight: 2,
-        fillColor: "#20d6a0",
-        fillOpacity: 1
-      })
-        .bindTooltip(`Origin: ${origin.name}`)
-        .addTo(layer);
-    }
-    if (destination) {
-      L.circleMarker([destination.latitude, destination.longitude], {
-        radius: 8,
-        color: "#041b18",
-        weight: 2,
-        fillColor: "#38bdf8",
-        fillOpacity: 1
-      })
-        .bindTooltip(`Destination: ${destination.name}`)
-        .addTo(layer);
-    }
+      if (points.length > 1) {
+        const bounds = new LngLatBounds();
+        for (const point of points) bounds.extend(point);
+        map.fitBounds(bounds, { padding: 48, duration: 0 });
+      } else if (points.length === 1) {
+        map.jumpTo({ center: points[0], zoom: 12 });
+      }
+    };
 
-    if (routeCoordinates && routeCoordinates.length > 1) {
-      map.fitBounds(L.latLngBounds(routeCoordinates.map(toLatLng)), { padding: [40, 40] });
-    } else if (origin && destination) {
-      map.fitBounds(
-        L.latLngBounds(
-          [origin.latitude, origin.longitude],
-          [destination.latitude, destination.longitude]
-        ),
-        { padding: [60, 60] }
-      );
+    // Sources appear when the style finishes loading. "idle" is the safety net
+    // for the case where the load event fired before this effect subscribed,
+    // which would otherwise leave the route invisible until the next refresh.
+    if (map.getSource("route")) apply();
+    else {
+      map.once("load", apply);
+      map.once("idle", apply);
     }
   }, [routeCoordinates, alternativeRoutes, origin, destination, segmentColours]);
 
+  // Markers are updated separately from the geometry, so moving one does not
+  // redraw the route or re-fit the view.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (!origin) {
+      originMarkerRef.current?.remove();
+      originMarkerRef.current = null;
+    } else if (originMarkerRef.current) {
+      originMarkerRef.current.setLngLat([origin.longitude, origin.latitude]);
+    } else {
+      originMarkerRef.current = new MapLibreMarker({ element: markerElement(ORIGIN_SVG, "map-pin-origin"), anchor: "center" })
+        .setLngLat([origin.longitude, origin.latitude])
+        .addTo(map);
+      originMarkerRef.current.getElement().title = `Origin: ${origin.name}`;
+    }
+
+    if (!destination) {
+      destinationMarkerRef.current?.remove();
+      destinationMarkerRef.current = null;
+    } else if (destinationMarkerRef.current) {
+      destinationMarkerRef.current.setLngLat([destination.longitude, destination.latitude]);
+      destinationMarkerRef.current.getElement().title = `Destination: ${destination.name}`;
+    } else {
+      destinationMarkerRef.current = new MapLibreMarker({ element: markerElement(DESTINATION_SVG, "map-pin-destination"), anchor: "bottom" })
+        .setLngLat([destination.longitude, destination.latitude])
+        .addTo(map);
+      destinationMarkerRef.current.getElement().title = `Destination: ${destination.name}`;
+    }
+  }, [origin, destination]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!currentPosition) {
+      positionMarkerRef.current?.remove();
+      positionMarkerRef.current = null;
+      return;
+    }
+    const lngLat: [number, number] = [currentPosition.longitude, currentPosition.latitude];
+    if (positionMarkerRef.current) {
+      positionMarkerRef.current.setLngLat(lngLat);
+    } else {
+      const element = document.createElement("div");
+      element.className = "map-pin map-pin-live";
+      element.title = "Your live position";
+      positionMarkerRef.current = new MapLibreMarker({ element, anchor: "center" }).setLngLat(lngLat).addTo(map);
+    }
+    map.panTo(lngLat);
+  }, [currentPosition]);
+
   return (
     <>
-      <div className="map-container osm-map" ref={containerRef} />
+      <div className="map-frame">
+        <div
+          className="map-container osm-map"
+          ref={containerRef}
+          role="application"
+          aria-label="Route map of the selected journey, with live traffic colours where readings exist"
+        />
+      </div>
       {segmentColours.length > 0 && (
         <div className="flow-legend">
           <p className="eyebrow">LIVE CONGESTION</p>
           <div className="flow-legend-items">
-            {(Object.keys(CONGESTION_STYLE) as CongestionLevel[]).map((level) => (
-              <span className="flow-legend-item" key={level}>
-                <span className="flow-swatch" style={{ background: CONGESTION_STYLE[level].colour }} />
-                {CONGESTION_STYLE[level].label}
-              </span>
-            ))}
+            <span className="flow-legend-item">
+              <span className="flow-swatch" style={{ background: CONGESTION_STYLE.heavy.colour }} />
+              {CONGESTION_STYLE.heavy.label}
+            </span>
+            <span className="flow-legend-item">
+              <span className="flow-swatch" style={{ background: CONGESTION_STYLE.moderate.colour }} />
+              {CONGESTION_STYLE.moderate.label}
+            </span>
+            <span className="flow-legend-item">
+              <span className="flow-swatch" style={{ background: ROUTE_INNER_COLOUR }} />
+              No delay reported
+            </span>
           </div>
-          <small>Colours are live TomTom flow readings, not TrafficMind predictions.</small>
+          <small>Red and amber are live TomTom flow readings. The indigo route means no delay was measured — it is not a TrafficMind prediction.</small>
         </div>
       )}
     </>
