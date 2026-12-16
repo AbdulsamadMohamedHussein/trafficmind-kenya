@@ -16,11 +16,15 @@ class Settings:
             "postgresql+psycopg://trafficmind:change_me_local_only@localhost:5434/trafficmind",
         )
         # 5174 is included because Vite falls back to the next free port when
-        # another dev server already holds 5173.
+        # another dev server already holds 5173. Both host spellings are allowed
+        # because opening the page on 127.0.0.1 while the API is called on
+        # localhost is still a cross-origin request.
         self.cors_origins: list[str] = [
             origin.strip()
             for origin in os.getenv(
-                "CORS_ORIGINS", "http://localhost:5173,http://localhost:5174"
+                "CORS_ORIGINS",
+                "http://localhost:5173,http://localhost:5174,"
+                "http://127.0.0.1:5173,http://127.0.0.1:5174",
             ).split(",")
             if origin.strip()
         ]

@@ -52,6 +52,7 @@ button:disabled { opacity: .6; cursor: wait; }
 .result-highlight { background: linear-gradient(120deg, #103f3b, #102d3d); border: 1px solid #23675c; padding: 18px; border-radius: 12px; display: grid; gap: 6px; margin: 18px 0; }
 .result-highlight span, .result-highlight small { color: #9ac4c4; font-size: 11px; }
 .result-highlight strong { font-size: 35px; color: #46e2b2; }
+.result-highlight .arrival-time { color: #cdeee2; font-size: 13px; font-weight: 700; }
 .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 18px 0; }
 .metric { background: #0a1d2a; border: 1px solid #1d394c; border-radius: 10px; padding: 13px; display: grid; gap: 9px; }
 .metric span { color: #91aab8; font-size: 10px; }

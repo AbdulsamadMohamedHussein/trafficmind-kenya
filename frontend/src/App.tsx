@@ -124,6 +124,23 @@ function formatNumber(value?: number | null, unit = ""): string {
   return value === undefined || value === null ? "--" : `${value}${unit}`;
 }
 
+/** Kenya keeps East Africa Time (UTC+3, no daylight saving) all year. */
+const EAST_AFRICA_TIME_ZONE = "Africa/Nairobi";
+
+/**
+ * Clock time the journey would finish if it started now, shown in Kenyan time
+ * rather than the viewer's timezone. The duration itself is a routing estimate.
+ */
+function arrivalTimeLabel(durationSeconds: number): string {
+  const arrival = new Date(Date.now() + durationSeconds * 1000);
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: EAST_AFRICA_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).format(arrival);
+}
+
 type LivePosition = { latitude: number; longitude: number };
 
 /** Great-circle distance in kilometres, used to decide when the car has moved far enough. */
@@ -442,6 +459,7 @@ export default function App() {
             <div className="result-highlight">
               <span>Estimated route duration</span>
               <strong>{Math.round(selectedRoute.duration_s / 60)} min</strong>
+              <small className="arrival-time">Expected arrival {arrivalTimeLabel(selectedRoute.duration_s)} EAT (leaving now)</small>
               <small>{selectedRoute.name ? `${selectedRoute.name} · ` : ""}{(selectedRoute.distance_m / 1000).toFixed(1)} km distance</small>
             </div>
           ) : <p className="muted">Enter your starting point and destination to calculate a route.</p>}
