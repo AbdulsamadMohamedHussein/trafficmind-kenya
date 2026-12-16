@@ -36,9 +36,18 @@ def _get_service(model_name: str) -> BenchmarkPredictionService:
 
 
 @router.get("/predictions/status")
-def prediction_status() -> dict[str, Any]:
-    """Report the loaded prediction model and whether it is Kenya-specific."""
-    status = _get_service("gradient-boosting").model_status()
+def prediction_status(model: str = "gradient-boosting") -> dict[str, Any]:
+    """Report the loaded prediction model and whether it is Kenya-specific.
+
+    Pass *model* to describe a specific forecaster family; the default matches
+    the endpoint default used by /predictions/for-segments.
+    """
+    if model not in AVAILABLE_MODELS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown model '{model}'. Available: {', '.join(AVAILABLE_MODELS)}",
+        )
+    status = _get_service(model).model_status()
     status["available_models"] = list(AVAILABLE_MODELS)
     return status
 

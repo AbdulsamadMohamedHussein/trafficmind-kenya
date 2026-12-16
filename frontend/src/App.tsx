@@ -143,13 +143,13 @@ export default function App() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/v1/predictions/status`)
+    fetch(`${API_BASE}/api/v1/predictions/status?model=${encodeURIComponent(selectedModel)}`)
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
         if (data) setPredictionStatus(data as PredictionStatus);
       })
       .catch(() => setPredictionStatus(null));
-  }, []);
+  }, [selectedModel]);
 
   useEffect(() => {
     if (lastSegmentIds.length === 0) return;

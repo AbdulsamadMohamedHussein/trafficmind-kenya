@@ -3,9 +3,12 @@
 from datetime import datetime, timezone
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.services.prediction import (
     BENCHMARK_DATASET,
+    CHECKPOINT_DIR,
     DISCLAIMER,
     HORIZON_MINUTES,
     HORIZON_STEPS,
@@ -14,14 +17,32 @@ from app.services.prediction import (
     get_stored_predictions,
 )
 
+# Checkpoints are deliberately gitignored, so a fresh checkout has none. Tests
+# that need one skip with a reason instead of failing the suite; the pure tests
+# below run everywhere.
+def checkpoints_available(model_name: str) -> bool:
+    return all(
+        (CHECKPOINT_DIR / f"{BENCHMARK_DATASET}_{model_name}_h{label}.joblib").exists()
+        for label in ("5", "15", "30")
+    )
+
+
+requires_gradient_boosting = pytest.mark.skipif(
+    not checkpoints_available("gradient-boosting"),
+    reason="gradient-boosting checkpoints are absent; run ml_training.run_baselines",
+)
+
 
 @pytest.fixture(scope="module")
 def service():
+    if not checkpoints_available("gradient-boosting"):
+        pytest.skip("gradient-boosting checkpoints are absent; run ml_training.run_baselines")
     svc = BenchmarkPredictionService()
     svc.load()
     return svc
 
 
+@requires_gradient_boosting
 def test_model_status_reports_benchmark_not_kenya(service):
     status = service.model_status()
     assert status["model_loaded"] is True
@@ -30,6 +51,7 @@ def test_model_status_reports_benchmark_not_kenya(service):
     assert set(status["horizons_minutes"]) == set(HORIZON_MINUTES.values())
 
 
+@requires_gradient_boosting
 def test_predictions_are_not_kenya(service):
     results = service.predict(
         reference_speed=40.0,
@@ -44,12 +66,14 @@ def test_predictions_are_not_kenya(service):
         assert result.predicted_speed_kmh >= 0.0
 
 
+@requires_gradient_boosting
 def test_predictions_cover_all_horizons(service):
     results = service.predict(reference_speed=40.0, speed_limit=None)
     horizons = {result.horizon_minutes for result in results}
     assert horizons == {5, 15, 30}
 
 
+@requires_gradient_boosting
 def test_congestion_level_is_valid(service):
     results = service.predict(reference_speed=10.0, speed_limit=80.0)
     valid_levels = {"free_flow", "light", "moderate", "heavy"}
@@ -57,6 +81,7 @@ def test_congestion_level_is_valid(service):
         assert result.predicted_congestion in valid_levels
 
 
+@pytest.mark.skipif(not checkpoints_available("lstm"), reason="LSTM checkpoints are absent")
 def test_lstm_model_serves_predictions():
     """The service loads LSTM (PyTorch) checkpoints and returns speeds."""
     svc = BenchmarkPredictionService(model_name="lstm")
@@ -68,6 +93,7 @@ def test_lstm_model_serves_predictions():
         assert "lstm" in result.model_version
 
 
+@pytest.mark.skipif(not checkpoints_available("stgcn"), reason="STGCN checkpoints are absent")
 def test_stgcn_model_serves_predictions():
     """The service loads STGCN (PyTorch) checkpoints and returns speeds."""
     svc = BenchmarkPredictionService(model_name="stgcn")
@@ -114,3 +140,18 @@ def test_benchmark_mph_is_converted_to_kmh():
         assert result.predicted_speed_kmh == pytest.approx(reference_kmh, abs=0.01)
         # Speed and limit must be compared in the same unit.
         assert result.predicted_congestion == "free_flow"
+
+
+def test_status_endpoint_describes_the_requested_family():
+    response = TestClient(app).get("/api/v1/predictions/status", params={"model": "stgcn"})
+    assert response.status_code == 200
+    status = response.json()
+    assert status["model_name"] == "metr-la-stgcn"
+    assert status["is_kenya_model"] is False
+    assert status["available_models"] == ["gradient-boosting", "lstm", "stgcn"]
+
+
+def test_status_endpoint_rejects_an_unknown_family():
+    response = TestClient(app).get("/api/v1/predictions/status", params={"model": "nope"})
+    assert response.status_code == 400
+    assert "nope" in response.json()["detail"]
