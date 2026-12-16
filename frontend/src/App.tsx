@@ -693,6 +693,12 @@ export default function App() {
         <section className="panel results-panel" ref={resultsRef}>
           <p className="eyebrow">JOURNEY INTELLIGENCE</p>
           <h2>Journey analysis</h2>
+          {(busy || detailsBusy) && (
+            <p className="panel-status" role="status" aria-live="polite">
+              <span className="spinner" aria-hidden="true" />
+              {busy ? "Calculating your journey…" : "Loading this route…"}
+            </p>
+          )}
           {route && route.routes.length === 1 && (
             <p className="route-options-note">
               The routing provider returned a single route for this trip, so there is no alternative to choose from.
@@ -735,7 +741,16 @@ export default function App() {
               <strong className="skeleton skeleton-value-lg" />
               <small className="skeleton skeleton-line" />
             </div>
-          ) : <p className="muted">Enter your starting point and destination to calculate a route.</p>}
+          ) : <div className="empty-results">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="6" cy="18" r="2.2" />
+              <circle cx="18" cy="6" r="2.2" />
+              <path d="M8.1 17c3.3 0 2.6-5 5.6-5 2 0 2.2 2 4.2 2" />
+            </svg>
+            <strong>No journey yet</strong>
+            <p>Choose a starting point and a destination, then press Analyze my journey. The route, live congestion colours, weather along the way and road forecasts will appear here.</p>
+            <small>Every search gets its own link, so you can share a journey or come back to it later.</small>
+          </div>}
           {flowSegments.length > 0 && (
             <div className={`traffic-summary band-${worstBand}`}>
               <p className="eyebrow">LIVE TRAFFIC ON THIS ROUTE</p>

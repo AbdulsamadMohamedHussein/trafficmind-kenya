@@ -70,6 +70,15 @@ button:disabled { opacity: .6; cursor: wait; }
 .skeleton-value { height: 16px; width: 45%; }
 .skeleton-value-lg { height: 28px; width: 55%; }
 .empty-state { margin: 12px 0 0; padding: 12px 14px; border: 1px dashed #2b5266; border-radius: 10px; background: #0a1d2a; color: #849ead; font-size: 11px; line-height: 1.6; }
+.spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(32, 201, 154, .22); border-top-color: #20c99a; animation: spinner-turn .8s linear infinite; flex: none; }
+@keyframes spinner-turn { to { transform: rotate(360deg); } }
+.panel-status { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; color: #8cd9c2; font-size: 11px; letter-spacing: .3px; }
+.empty-results { display: grid; gap: 8px; justify-items: start; margin-top: 6px; padding: 20px 18px; border: 1px dashed #2b5266; border-radius: 12px; background: #0a1d2a; }
+.empty-results svg { color: #20d6a0; }
+.empty-results strong { color: #eff8fa; font-size: 15px; }
+.empty-results p { margin: 0; color: #9bb2bf; font-size: 11px; line-height: 1.65; }
+.empty-results small { color: #7f9daa; font-size: 10px; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 .traffic-summary { display: grid; gap: 6px; padding: 14px 16px; margin: 0 0 18px; border-radius: 12px; background: linear-gradient(120deg, #122a35, #0e2230); border: 1px solid #1d394c; border-left: 3px solid #22c55e; }
 .traffic-summary.band-heavy { border-left-color: #ef4444; }
@@ -130,6 +139,14 @@ footer { text-align: center; padding: 25px 0 5px; color: #668294; font-size: 9px
   .flow-legend-items { gap: 6px 12px; }
   .map-container, .map-stage, .map-setup, .map-fallback { min-height: 300px; }
   footer { font-size: 8px; letter-spacing: 1px; }
+  /* These two rows hold a wide label plus a badge, which used to widen the
+     page and clip the right edge of every panel on a phone. */
+  .topbar .status-pill { margin-left: 0; padding: 5px 9px; font-size: 8px; }
+  .map-heading { flex-wrap: wrap; row-gap: 8px; }
+  .map-heading .map-tag { margin-left: 0; padding: 6px 9px; font-size: 9px; }
+  .status-row { flex-wrap: wrap; row-gap: 4px; }
+  .status-row strong, .sample-row strong, .sample-row span { overflow-wrap: anywhere; text-align: right; }
+  .sample-row span { text-align: left; }
 }
 .brand-logo { width:58px; height:58px; object-fit:contain; display:block; flex-shrink:0; filter:drop-shadow(0 7px 16px rgba(25,189,145,.22)); }
 .brand-copy { display:flex; flex-direction:column; justify-content:center; }
