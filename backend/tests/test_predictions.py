@@ -1,6 +1,7 @@
 """Tests for the benchmark prediction service."""
 
 from datetime import datetime, timezone
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ from app.services.prediction import (
     HORIZON_STEPS,
     MILES_TO_KILOMETRES,
     BenchmarkPredictionService,
+    PredictionResult,
     get_stored_predictions,
 )
 
@@ -155,3 +157,88 @@ def test_status_endpoint_rejects_an_unknown_family():
     response = TestClient(app).get("/api/v1/predictions/status", params={"model": "nope"})
     assert response.status_code == 400
     assert "nope" in response.json()["detail"]
+
+
+TIMESTAMP = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+class _DeleteResult:
+    def __init__(self, rowcount: int) -> None:
+        self.rowcount = rowcount
+
+
+class _RecordingSession:
+    """Fake session that records the order of the snapshot swap."""
+
+    def __init__(self, deleted: int = 0) -> None:
+        self.deleted = deleted
+        self.calls: list[str] = []
+        self.statements: list[Any] = []
+        self.added: list[Any] = []
+
+    def execute(self, statement):
+        self.calls.append("delete")
+        self.statements.append(statement)
+        return _DeleteResult(self.deleted)
+
+    def add_all(self, rows):
+        self.calls.append("add_all")
+        self.added.extend(rows)
+
+    def commit(self):
+        self.calls.append("commit")
+
+
+def _sample_predictions(model_name: str) -> list[PredictionResult]:
+    return [
+        PredictionResult(
+            horizon_minutes=minutes,
+            predicted_speed_kmh=42.0,
+            predicted_congestion="free_flow",
+            model_version=f"{BENCHMARK_DATASET}-{model_name}-h{minutes}",
+            model_source=f"{BENCHMARK_DATASET} (Los Angeles, United States)",
+            is_kenya_prediction=False,
+            disclaimer=DISCLAIMER,
+        )
+        for minutes in HORIZON_MINUTES.values()
+    ]
+
+
+def test_snapshot_swap_deletes_and_inserts_in_one_commit():
+    """The family's old rows and its replacement must land in one transaction."""
+    service = BenchmarkPredictionService(model_name="lstm")
+    session = _RecordingSession(deleted=7)
+    batch = [(11, _sample_predictions("lstm")), (12, _sample_predictions("lstm"))]
+
+    deleted, inserted = service.replace_predictions(session, batch, TIMESTAMP)
+
+    assert (deleted, inserted) == (7, 6)
+    assert session.calls == ["delete", "add_all", "commit"]
+    assert {row.road_segment_id for row in session.added} == {11, 12}
+    assert {row.prediction_timestamp for row in session.added} == {TIMESTAMP}
+    assert all(row.confidence is None for row in session.added)
+    assert all(row.model_version.startswith(f"{BENCHMARK_DATASET}-lstm-h") for row in session.added)
+
+
+def test_snapshot_swap_deletes_only_its_own_family():
+    service = BenchmarkPredictionService(model_name="stgcn")
+    session = _RecordingSession()
+
+    service.replace_predictions(session, [(11, _sample_predictions("stgcn"))], TIMESTAMP)
+
+    assert f"{BENCHMARK_DATASET}-stgcn-%" in session.statements[0].compile().params.values()
+
+
+def test_snapshot_swap_builds_rows_before_deleting():
+    """Building rows happens before the delete, so a failure cannot wipe a family."""
+    service = BenchmarkPredictionService()
+    session = _RecordingSession()
+
+    class _ExplodingPrediction:
+        @property
+        def horizon_minutes(self):
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        service.replace_predictions(session, [(11, [_ExplodingPrediction()])], TIMESTAMP)
+    assert session.calls == []
