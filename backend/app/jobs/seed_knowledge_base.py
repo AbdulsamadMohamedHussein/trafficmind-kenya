@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from datetime import date
 
+from sqlalchemy import select
+
 from app.database import SessionLocal
 from app.models import KnowledgeDocument
 from app.services.knowledge import KnowledgeService
@@ -95,8 +97,12 @@ def main() -> None:
     try:
         inserted = 0
         for doc in DOCUMENTS:
-            existing = session.query(KnowledgeDocument).filter_by(document_name=doc["name"]).first()
-            if existing:
+            existing = session.execute(
+                select(KnowledgeDocument.id).where(
+                    KnowledgeDocument.document_name == doc["name"]
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
                 continue
             service.ingest(
                 session,
