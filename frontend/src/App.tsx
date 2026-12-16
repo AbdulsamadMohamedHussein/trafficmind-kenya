@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import OsmRouteMap from "./maps/OsmRouteMap";
 import PlaceAutocomplete from "./components/PlaceAutocomplete";
@@ -124,6 +124,25 @@ function formatNumber(value?: number | null, unit = ""): string {
   return value === undefined || value === null ? "--" : `${value}${unit}`;
 }
 
+type LivePosition = { latitude: number; longitude: number };
+
+/** Great-circle distance in kilometres, used to decide when the car has moved far enough. */
+function distanceKm(from: LivePosition, to: LivePosition): number {
+  const earthRadiusKm = 6371.0088;
+  const toRadians = (value: number) => (value * Math.PI) / 180;
+  const deltaLat = toRadians(to.latitude - from.latitude);
+  const deltaLon = toRadians(to.longitude - from.longitude);
+  const h =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(toRadians(from.latitude)) * Math.cos(toRadians(to.latitude)) * Math.sin(deltaLon / 2) ** 2;
+  return 2 * earthRadiusKm * Math.asin(Math.sqrt(h));
+}
+
+/** Re-route only after the vehicle has moved this far... */
+const REROUTE_DISTANCE_KM = 0.2;
+/** ...and at most this often, so a fast drive cannot flood the routing provider. */
+const REROUTE_INTERVAL_MS = 60_000;
+
 export default function App() {
   const [origin, setOrigin] = useState("Jomo Kenyatta International Airport, Nairobi");
   const [destination, setDestination] = useState("Westlands, Nairobi");
@@ -141,6 +160,44 @@ export default function App() {
   const [assistantBusy, setAssistantBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [tracking, setTracking] = useState(false);
+  const [currentPosition, setCurrentPosition] = useState<LivePosition | null>(null);
+  const [geoError, setGeoError] = useState("");
+  const watchIdRef = useRef<number | null>(null);
+  // Where the current route was started from, and when, so GPS updates cannot
+  // trigger an endless stream of reroutes.
+  const lastRerouteRef = useRef<{ position: LivePosition | null; at: number }>({
+    position: null,
+    at: 0
+  });
+
+  useEffect(() => () => {
+    if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
+  }, []);
+
+  function toggleTracking() {
+    if (tracking) {
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      setTracking(false);
+      return;
+    }
+    if (!("geolocation" in navigator)) {
+      setGeoError("This browser does not expose a geolocation API.");
+      return;
+    }
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (position) => {
+        setCurrentPosition({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+        setGeoError("");
+      },
+      (failure) => setGeoError(failure.message || "Location permission was denied."),
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
+    );
+    setTracking(true);
+  }
 
   useEffect(() => {
     fetch(`${API_BASE}/api/v1/predictions/status?model=${encodeURIComponent(selectedModel)}`)
@@ -179,8 +236,7 @@ export default function App() {
       .catch(() => setStoredBatch(null));
   }, [selectedModel, lastSegmentIds]);
 
-  async function handleSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function runRouteSearch(originCoordinates?: LivePosition) {
     setBusy(true);
     setError("");
     setRoute(null);
@@ -188,11 +244,21 @@ export default function App() {
     setRouteWeather(null);
     setRouteSegments(null);
     setSegmentPredictions(null);
+    // Where this route started, so a live-position update cannot immediately
+    // request the same route again.
+    lastRerouteRef.current = {
+      position: originCoordinates ?? (tracking ? currentPosition : null),
+      at: Date.now()
+    };
     try {
       const response = await fetch(`${API_BASE}/api/v1/routes/preview`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ origin, destination })
+        body: JSON.stringify({
+          origin,
+          destination,
+          ...(originCoordinates ? { origin_coordinates: originCoordinates } : {})
+        })
       });
       const data = await response.json() as RouteResponse & { detail?: string };
       if (!response.ok) throw new Error(data.detail || "Route search failed.");
@@ -245,6 +311,22 @@ export default function App() {
     }
   }
 
+  async function handleSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runRouteSearch();
+  }
+
+  // Drive the route from the live position: when the vehicle has moved far
+  // enough and enough time has passed, request the route again starting where
+  // it actually is, so matched segments and predictions follow the car.
+  useEffect(() => {
+    if (!tracking || !currentPosition || !route) return;
+    const { position, at } = lastRerouteRef.current;
+    const movedKm = position ? distanceKm(position, currentPosition) : Number.POSITIVE_INFINITY;
+    if (movedKm < REROUTE_DISTANCE_KM || Date.now() - at < REROUTE_INTERVAL_MS) return;
+    void runRouteSearch(currentPosition);
+  }, [tracking, currentPosition, route]);
+
   async function handleAskAssistant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!assistantQuestion.trim()) return;
@@ -295,6 +377,18 @@ export default function App() {
             <button type="submit" disabled={busy}>{busy ? "Analyzing journey..." : "Analyze my journey"}</button>
           </form>
           {error && <div className="error-message">{error}</div>}
+          <div className="live-position">
+            <button type="button" className="secondary" onClick={toggleTracking}>
+              {tracking ? "Stop live position" : "Track my live position"}
+            </button>
+            {currentPosition && (
+              <p className="muted">
+                Live position {currentPosition.latitude.toFixed(5)}, {currentPosition.longitude.toFixed(5)}
+                {tracking ? " · the route is recalculated as you move" : ""}
+              </p>
+            )}
+            {geoError && <p className="error-message">{geoError}</p>}
+          </div>
           <div className="data-status">
             <p className="eyebrow">DATA CONNECTIONS</p>
             <div className="status-row"><span>Map tiles</span><strong className="connected">OpenStreetMap</strong></div>
@@ -337,6 +431,7 @@ export default function App() {
             origin={route?.origin ?? null}
             destination={route?.destination ?? null}
             routeCoordinates={selectedRoute?.geometry.coordinates ?? null}
+            currentPosition={currentPosition}
           />
           <p className="map-disclaimer">Base map tiles and road geometry come from OpenStreetMap (ODbL). Durations come from the OSRM demo routing service, with no live traffic feed. OpenStreetMap content is never stored as training data.</p>
         </section>

@@ -5,6 +5,11 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+class Coordinate(BaseModel):
+    latitude: float = Field(ge=-90, le=90, description="WGS84 latitude")
+    longitude: float = Field(ge=-180, le=180, description="WGS84 longitude")
+
+
 class RouteRequest(BaseModel):
     origin: str = Field(min_length=2, max_length=160)
     destination: str = Field(min_length=2, max_length=160)
@@ -12,6 +17,14 @@ class RouteRequest(BaseModel):
         default=None,
         max_length=40,
         description="ISO 8601 departure time for traffic-aware routing",
+    )
+    origin_coordinates: Coordinate | None = Field(
+        default=None,
+        description=(
+            "Live device position. When present it is used as the route origin "
+            "instead of geocoding the origin text, so a moving vehicle can be "
+            "re-routed from where it actually is."
+        ),
     )
 
 

@@ -70,6 +70,7 @@ Google Maps and Google Routes remain optional upgrades. Setting GOOGLE_MAPS_API_
 3. Display a route on an interactive map.
 4. Sample current weather at the origin, along the route and at the destination with Open-Meteo.
 5. Provide API health, weather and traffic integration status.
+6. Track the device position with the browser geolocation API. While tracking, the map marker follows the vehicle and the route is requested again from the live position once the vehicle has moved 200 m and at most once a minute. The position is used for that request only and is never stored.
 
 ## MACHINE LEARNING PIPELINE
 Benchmark forecasting runs use METR-LA (Los Angeles) and PEMS-BAY (San Francisco Bay Area), CC BY 4.0, published on Zenodo (doi 10.5281/zenodo.5146275). These are research datasets for validating the pipeline. They are not Kenyan traffic data and must never be presented as such.

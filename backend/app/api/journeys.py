@@ -41,8 +41,18 @@ async def _osrm_routes(
 async def preview_route(request: RouteRequest) -> dict[str, Any]:
     try:
         async with httpx.AsyncClient(timeout=25) as client:
-            start = await geocode(client, request.origin)
-            await asyncio.sleep(1.1)
+            if request.origin_coordinates is not None:
+                # A live device position needs no geocoding: route from where the
+                # vehicle actually is.
+                start = {
+                    "name": "Current location",
+                    "latitude": request.origin_coordinates.latitude,
+                    "longitude": request.origin_coordinates.longitude,
+                }
+            else:
+                start = await geocode(client, request.origin)
+                # Nominatim asks for at most one request per second.
+                await asyncio.sleep(1.1)
             end = await geocode(client, request.destination)
             if google_routes_configured():
                 routes = await compute_traffic_aware_routes(client, start, end, request.departure_time)

@@ -60,6 +60,9 @@ button:disabled { opacity: .6; cursor: wait; }
 .notice strong { font-size: 12px; }
 .notice p, .notice small { color: #9bb2bf; font-size: 11px; line-height: 1.6; margin: 7px 0 0; }
 .error-message { background: #49272c; color: #ffd1d1; border-radius: 8px; padding: 12px; margin-top: 14px; font-size: 12px; }
+.live-position { margin-top: 14px; display: grid; gap: 8px; }
+.live-position .secondary { background: #0c1e2b; color: #8cd9c2; border: 1px solid #25516a; padding: 10px 12px; font-size: 12px; font-weight: 700; }
+.live-position .muted { margin: 0; font-size: 11px; }
 .weather-route { border-top: 1px solid #203b4c; margin-top: 16px; padding-top: 16px; }
 .road-route { border-top: 1px solid #203b4c; margin-top: 16px; padding-top: 16px; }
 .sample-list { display: grid; gap: 8px; }

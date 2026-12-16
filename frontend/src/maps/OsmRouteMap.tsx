@@ -9,6 +9,8 @@ type Props = {
   destination: MapPoint | null;
   /** GeoJSON LineString coordinates as [longitude, latitude] pairs. */
   routeCoordinates: [number, number][] | null;
+  /** Live device position, updated by the browser as the vehicle moves. */
+  currentPosition: { latitude: number; longitude: number } | null;
 };
 
 const NAIROBI_CENTER: L.LatLngTuple = [-1.2921, 36.8219];
@@ -18,10 +20,11 @@ function toLatLng([longitude, latitude]: [number, number]): L.LatLngTuple {
 }
 
 /** Interactive OpenStreetMap view rendered with Leaflet — no API key required. */
-export default function OsmRouteMap({ origin, destination, routeCoordinates }: Props) {
+export default function OsmRouteMap({ origin, destination, routeCoordinates, currentPosition }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const positionLayerRef = useRef<L.LayerGroup | null>(null);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -32,6 +35,7 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates }: P
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL)'
     }).addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
+    positionLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     window.requestAnimationFrame(() => map.invalidateSize());
 
@@ -39,8 +43,29 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates }: P
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
+      positionLayerRef.current = null;
     };
   }, []);
+
+  // The live position is drawn on its own layer so a GPS update moves the marker
+  // without redrawing the route or re-fitting the view to its bounds.
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = positionLayerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+    if (!currentPosition) return;
+    L.circleMarker([currentPosition.latitude, currentPosition.longitude], {
+      radius: 9,
+      color: "#041b18",
+      weight: 2,
+      fillColor: "#fbbf24",
+      fillOpacity: 1
+    })
+      .bindTooltip("Your live position")
+      .addTo(layer);
+    map.panTo([currentPosition.latitude, currentPosition.longitude]);
+  }, [currentPosition]);
 
   useEffect(() => {
     const map = mapRef.current;
