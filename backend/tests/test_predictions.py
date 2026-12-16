@@ -8,6 +8,8 @@ from app.services.prediction import (
     BENCHMARK_DATASET,
     DISCLAIMER,
     HORIZON_MINUTES,
+    HORIZON_STEPS,
+    MILES_TO_KILOMETRES,
     BenchmarkPredictionService,
 )
 
@@ -74,3 +76,24 @@ def test_stgcn_model_serves_predictions():
         assert result.is_kenya_prediction is False
         assert result.predicted_speed_kmh >= 0.0
         assert "stgcn" in result.model_version
+
+
+def test_benchmark_mph_is_converted_to_kmh():
+    """Checkpoints are trained on METR-LA in mph; the API contract is km/h."""
+    svc = BenchmarkPredictionService()
+    seen_speeds: list[float] = []
+
+    def fake_predictor(reference_speed_mph: float, timestamp: datetime) -> float:
+        seen_speeds.append(reference_speed_mph)
+        return 30.0  # mph, as a checkpoint would return
+
+    svc._predictors = {steps: fake_predictor for steps in HORIZON_STEPS.values()}
+
+    reference_kmh = 30.0 * MILES_TO_KILOMETRES
+    results = svc.predict(reference_speed=reference_kmh, speed_limit=reference_kmh)
+
+    assert seen_speeds == pytest.approx([30.0, 30.0, 30.0])
+    for result in results:
+        assert result.predicted_speed_kmh == pytest.approx(reference_kmh, abs=0.01)
+        # Speed and limit must be compared in the same unit.
+        assert result.predicted_congestion == "free_flow"

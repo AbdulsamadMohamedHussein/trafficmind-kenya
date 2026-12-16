@@ -53,6 +53,12 @@ DISCLAIMER = (
     "prediction and does not reflect Kenyan road conditions."
 )
 
+# METR-LA reports speeds in miles per hour (its maximum is 70.0 mph), so the
+# checkpoints take mph in and give mph out. The API contract is km/h, so every
+# request input is converted before it reaches a model and every prediction is
+# converted back afterwards.
+MILES_TO_KILOMETRES = 1.609344
+
 LSTM_SPEED_LAGS = ["speed_t_3", "speed_t_2", "speed_t_1", "speed_t"]
 LSTM_TIME_FEATURES = ["hour_sin", "hour_cos", "dow_sin", "dow_cos", "is_weekend"]
 STGCN_FEATURE_COLS = [
@@ -101,21 +107,22 @@ def _cyclical_features(timestamp: datetime) -> dict[str, float]:
     }
 
 
-def _build_feature_row(reference_speed: float, timestamp: datetime) -> pd.DataFrame:
+def _build_feature_row(reference_speed_mph: float, timestamp: datetime) -> pd.DataFrame:
     """Build a single feature row for the benchmark model.
 
     Historical lags and rolling means are set to the reference speed because
     no Kenyan historical speed series is available. The time-of-day and
-    weekday features are the only signals that vary per request.
+    weekday features are the only signals that vary per request. Speeds are
+    in miles per hour, the unit METR-LA was recorded and trained in.
     """
     features: dict[str, float] = {
         "sensor_id": 0.0,  # Benchmark sensor encoding; not meaningful for Kenya.
-        "speed_t": reference_speed,
-        "speed_t_1": reference_speed,
-        "speed_t_2": reference_speed,
-        "speed_t_3": reference_speed,
-        "speed_mean_6": reference_speed,
-        "speed_mean_12": reference_speed,
+        "speed_t": reference_speed_mph,
+        "speed_t_1": reference_speed_mph,
+        "speed_t_2": reference_speed_mph,
+        "speed_t_3": reference_speed_mph,
+        "speed_mean_6": reference_speed_mph,
+        "speed_mean_12": reference_speed_mph,
     }
     features.update(_cyclical_features(timestamp))
     columns = [
@@ -161,7 +168,7 @@ class BenchmarkPredictionService:
             self._predictors[steps] = self._wrap_bundle(bundle, model_type)
 
     def _wrap_bundle(self, bundle: dict[str, Any], model_type: str) -> Any:
-        """Return a callable (reference_speed, timestamp) -> predicted speed."""
+        """Return a callable (reference_speed_mph, timestamp) -> predicted mph."""
         if model_type == "lstm":
             return self._wrap_lstm(bundle)
         if model_type == "stgcn":
@@ -170,8 +177,8 @@ class BenchmarkPredictionService:
         model = bundle["model"]
         feature_columns = list(bundle["features"])
 
-        def predict_sklearn(reference_speed: float, timestamp: datetime) -> float:
-            row = _build_feature_row(reference_speed, timestamp)
+        def predict_sklearn(reference_speed_mph: float, timestamp: datetime) -> float:
+            row = _build_feature_row(reference_speed_mph, timestamp)
             return float(model.predict(row[feature_columns])[0])
 
         return predict_sklearn
@@ -184,9 +191,9 @@ class BenchmarkPredictionService:
         model.load_state_dict(bundle["model_state"])
         model.eval()
 
-        def predict_lstm(reference_speed: float, timestamp: datetime) -> float:
+        def predict_lstm(reference_speed_mph: float, timestamp: datetime) -> float:
             time_feats = _cyclical_features(timestamp)
-            seq = torch.tensor([[reference_speed] * 4], dtype=torch.float32).unsqueeze(-1)  # (1, 4, 1)
+            seq = torch.tensor([[reference_speed_mph] * 4], dtype=torch.float32).unsqueeze(-1)  # (1, 4, 1)
             tf = torch.tensor(
                 [[time_feats[c] for c in LSTM_TIME_FEATURES]], dtype=torch.float32
             )
@@ -226,12 +233,12 @@ class BenchmarkPredictionService:
             feature_mean = torch.tensor(feature_stats["mean"], dtype=torch.float32)
             feature_std = torch.tensor(feature_stats["std"], dtype=torch.float32)
 
-        def predict_stgcn(reference_speed: float, timestamp: datetime) -> float:
+        def predict_stgcn(reference_speed_mph: float, timestamp: datetime) -> float:
             time_feats = _cyclical_features(timestamp)
             # Build (1, seq_len, N, F): identical speed across sensors/timesteps,
             # only the time features carry signal (no Kenyan history available).
             row = [
-                reference_speed, reference_speed, reference_speed, reference_speed,
+                reference_speed_mph, reference_speed_mph, reference_speed_mph, reference_speed_mph,
                 time_feats["hour_sin"], time_feats["hour_cos"],
                 time_feats["dow_sin"], time_feats["dow_cos"],
                 time_feats["is_weekend"],
@@ -280,15 +287,20 @@ class BenchmarkPredictionService:
 
         Predictions reflect the benchmark model's time-of-day patterns applied
         to a nominal reference speed. They are explicitly NOT Kenyan predictions.
+
+        *reference_speed* and the returned speeds are km/h; the checkpoints
+        were trained in mph, so the input is converted before the model sees it
+        and the output is converted back afterwards.
         """
         self.load()
         if reference_time is None:
             reference_time = datetime.now(timezone.utc)
+        reference_speed_mph = reference_speed / MILES_TO_KILOMETRES
         results: list[PredictionResult] = []
         for label, steps in HORIZON_STEPS.items():
             predictor = self._predictors[steps]
-            raw = predictor(reference_speed, reference_time)
-            speed = max(0.0, raw)
+            raw_mph = predictor(reference_speed_mph, reference_time)
+            speed = max(0.0, raw_mph * MILES_TO_KILOMETRES)
             results.append(
                 PredictionResult(
                     horizon_minutes=HORIZON_MINUTES[label],
