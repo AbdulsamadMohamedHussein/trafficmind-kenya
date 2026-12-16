@@ -10,7 +10,8 @@ type Props = {
 };
 
 const DEBOUNCE_MS = 250;
-const MIN_CHARS = 3;
+// Suggestions start on the first character, not after a whole word is typed.
+const MIN_CHARS = 1;
 
 /**
  * Address input with Kenyan place suggestions.

@@ -147,7 +147,19 @@ def test_provider_failure_returns_502(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Address search provider error" in response.json()["detail"]
 
 
-def test_short_query_is_rejected() -> None:
-    response = client.get("/api/v1/places/autocomplete", params={"q": "ab"})
+def test_empty_query_is_rejected() -> None:
+    response = client.get("/api/v1/places/autocomplete", params={"q": ""})
 
     assert response.status_code == 422
+
+
+def test_single_character_query_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Suggestions must appear from the first letter typed."""
+    payload = {"features": [_feature("Ngara", "Nairobi", "Kenya", -1.2740, 36.8290)]}
+    captured = _install_fake_client(monkeypatch, payload)
+
+    response = client.get("/api/v1/places/autocomplete", params={"q": "n"})
+
+    assert response.status_code == 200
+    assert captured["params"]["q"] == "n"
+    assert response.json()["count"] == 1

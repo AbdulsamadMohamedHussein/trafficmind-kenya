@@ -40,7 +40,11 @@ def _build_label(properties: dict[str, Any]) -> str:
 
 @router.get("/places/autocomplete")
 async def places_autocomplete(
-    q: str = Query(min_length=3, max_length=120, description="Partial address or place name"),
+    q: str = Query(
+        min_length=1,
+        max_length=120,
+        description="Partial address or place name; a single character already returns suggestions",
+    ),
     limit: int = Query(default=5, ge=1, le=10),
 ) -> dict[str, Any]:
     """Return Kenyan place suggestions for a partial address."""
