@@ -15,6 +15,7 @@ disclaimer.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -45,6 +46,10 @@ def build_stgcn_tensor(
         feature_cols = ["speed_t", "speed_t_1", "speed_t_2", "speed_t_3",
                         "hour_sin", "hour_cos", "dow_sin", "dow_cos", "is_weekend"]
 
+    sensor_list = sorted(sensors)
+    n_sensors = len(sensor_list)
+    n_features = len(feature_cols)
+
     # Pivot so rows are timestamps, columns are (sensor, feature).
     pivot = frame.pivot_table(
         index="timestamp",
@@ -55,49 +60,38 @@ def build_stgcn_tensor(
 
     timestamps = sorted(pivot.index)
     ts_to_idx = {ts: i for i, ts in enumerate(timestamps)}
-    sensor_list = sorted(sensors)
-    n_sensors = len(sensor_list)
-    n_features = len(feature_cols)
 
-    # We need at least seq_len history before a target timestamp.
+    # Dense (T, N, F) feature cube and (T, N) target matrix, filled column-wise
+    # so the whole dataset costs a handful of pandas conversions.
+    features = np.full((len(timestamps), n_sensors, n_features), np.nan, dtype="float32")
+    targets = np.full((len(timestamps), n_sensors), np.nan, dtype="float32")
+    for s_i, sensor in enumerate(sensor_list):
+        for f_j, col in enumerate(feature_cols):
+            if (col, sensor) not in pivot.columns:
+                raise KeyError(f"Feature {col!r} missing for sensor {sensor!r}.")
+            features[:, s_i, f_j] = pivot[(col, sensor)].to_numpy(dtype="float32")
+        targets[:, s_i] = pivot[("target", sensor)].to_numpy(dtype="float32")
+    # Missing observations were zero-filled in the original per-cell loop.
+    features = np.nan_to_num(features, nan=0.0)
+
     sequences: list[np.ndarray] = []
-    targets: list[np.ndarray] = []
-
-    target_ts = frame["target_timestamp"].drop_duplicates().sort_values()
-    for ts in target_ts:
+    target_rows: list[np.ndarray] = []
+    for ts in frame["target_timestamp"].drop_duplicates().sort_values():
         idx = ts_to_idx.get(ts)
+        # We need at least seq_len history before a target timestamp.
         if idx is None or idx < seq_len:
             continue
-        # Collect the seq_len timestamps ending just before the target.
-        window_indices = list(range(idx - seq_len, idx))
-        feature_block = np.zeros((seq_len, n_sensors, n_features), dtype="float32")
-        target_block = np.zeros(n_sensors, dtype="float32")
-        valid = True
-        for s_i, sensor in enumerate(sensor_list):
-            for f_j, col in enumerate(feature_cols):
-                try:
-                    vals = pivot[(col, sensor)]
-                except KeyError:
-                    valid = False
-                    break
-                for t_k, win_idx in enumerate(window_indices):
-                    val = vals.iloc[win_idx] if win_idx < len(vals) else np.nan
-                    feature_block[t_k, s_i, f_j] = 0.0 if pd.isna(val) else float(val)
-            if not valid:
-                break
-            try:
-                target_block[s_i] = float(pivot[("target", sensor)].iloc[idx])
-            except (KeyError, IndexError):
-                target_block[s_i] = np.nan
-        if valid and not np.any(np.isnan(target_block)):
-            sequences.append(feature_block)
-            targets.append(target_block)
+        target_row = targets[idx]
+        if np.isnan(target_row).any():
+            continue
+        sequences.append(features[idx - seq_len:idx])
+        target_rows.append(target_row)
 
     if not sequences:
         raise RuntimeError("No valid spatio-temporal samples could be built.")
 
     x = torch.from_numpy(np.stack(sequences, axis=0))  # (B, seq_len, N, F)
-    y = torch.from_numpy(np.stack(targets, axis=0))    # (B, N)
+    y = torch.from_numpy(np.stack(target_rows, axis=0))  # (B, N)
     return x, y
 
 
@@ -245,6 +239,27 @@ class STGCNDataset(Dataset):
         return self.x[idx], self.y[idx]
 
 
+def compute_feature_stats(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Per-feature mean and standard deviation over batch, time and sensors.
+
+    Speeds arrive in km/h (tens of units) while the cyclical time features are
+    already in [-1, 1]. Without this normalisation the raw speed channels
+    dominate the first convolution and the L1 loss on raw targets trains
+    slowly. Statistics must be computed on the training split only.
+    """
+    flat = x.reshape(-1, x.shape[-1])
+    mean = flat.mean(dim=0)
+    std = flat.std(dim=0)
+    std = torch.where(std < 1e-6, torch.ones_like(std), std)
+    return mean, std
+
+
+def apply_feature_stats(
+    x: torch.Tensor, mean: torch.Tensor, std: torch.Tensor
+) -> torch.Tensor:
+    return (x - mean) / std
+
+
 def train_stgcn(
     train_x: torch.Tensor,
     train_y: torch.Tensor,
@@ -254,12 +269,31 @@ def train_stgcn(
     config: STGCNConfig | None = None,
     in_features: int = 9,
     device: str | None = None,
-) -> tuple[STGCNForecaster, dict[str, float]]:
+    standardize: bool = True,
+) -> tuple[STGCNForecaster, dict[str, Any]]:
     config = config or STGCNConfig()
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
     torch.manual_seed(42)
+
+    # Standardise inputs and targets using training-split statistics only.
+    if standardize:
+        feature_mean, feature_std = compute_feature_stats(train_x)
+        target_mean = train_y.mean()
+        target_std = train_y.std()
+        if float(target_std) < 1e-6:
+            target_std = torch.ones_like(target_std)
+        train_x = apply_feature_stats(train_x, feature_mean, feature_std)
+        val_x = apply_feature_stats(val_x, feature_mean, feature_std)
+        train_y = (train_y - target_mean) / target_std
+        val_y = (val_y - target_mean) / target_std
+    else:
+        feature_mean = torch.zeros(train_x.shape[-1])
+        feature_std = torch.ones(train_x.shape[-1])
+        target_mean = torch.zeros(())
+        target_std = torch.ones(())
+
     num_sensors = train_x.shape[2]
 
     train_ds = STGCNDataset(train_x, train_y)
@@ -316,17 +350,46 @@ def train_stgcn(
     if best_state is not None:
         model.load_state_dict(best_state)
 
-    return model, {"best_val_mae": best_val_mae}
+    info: dict[str, Any] = {
+        "best_val_mae": best_val_mae,
+        "standardized": standardize,
+        "feature_mean": [float(v) for v in feature_mean],
+        "feature_std": [float(v) for v in feature_std],
+        "target_mean": float(target_mean),
+        "target_std": float(target_std),
+    }
+    return model, info
 
 
-def predict_stgcn(model: STGCNForecaster, x: torch.Tensor, device: str | None = None) -> np.ndarray:
+def predict_stgcn(
+    model: STGCNForecaster,
+    x: torch.Tensor,
+    device: str | None = None,
+    feature_stats: tuple[torch.Tensor, torch.Tensor] | tuple[list[float], list[float]] | None = None,
+    target_stats: tuple[float, float] | tuple[torch.Tensor, torch.Tensor] | None = None,
+) -> np.ndarray:
+    """Predict speeds, undoing the standardisation applied during training.
+
+    ``feature_stats`` is ``(mean, std)`` per input feature and ``target_stats``
+    is scalar ``(mean, std)`` for the speed target. Pass the values returned by
+    ``train_stgcn``; omitting them leaves the model output untouched.
+    """
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
     model.eval()
     preds: list[np.ndarray] = []
     with torch.no_grad():
         for i in range(0, len(x), 256):
-            batch = x[i:i + 256].to(device)
+            batch = x[i:i + 256]
+            if feature_stats is not None:
+                mean = torch.as_tensor(feature_stats[0], dtype=batch.dtype)
+                std = torch.as_tensor(feature_stats[1], dtype=batch.dtype)
+                batch = (batch - mean) / std
+            batch = batch.to(device)
             pred = model(batch).cpu().numpy()
+            if target_stats is not None:
+                target_mean = float(torch.as_tensor(target_stats[0]))
+                target_std = float(torch.as_tensor(target_stats[1]))
+                pred = pred * target_std + target_mean
             preds.append(pred)
     return np.concatenate(preds, axis=0)

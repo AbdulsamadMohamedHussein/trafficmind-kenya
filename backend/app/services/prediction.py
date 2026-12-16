@@ -217,6 +217,15 @@ class BenchmarkPredictionService:
         num_sensors = cfg["num_sensors"]
         seq_len = 6  # matches run_stgcn.py default
 
+        # Checkpoints trained before input standardisation carry no stats; in
+        # that case the raw tensor is fed to the network unchanged.
+        feature_stats = bundle.get("feature_stats")
+        target_stats = bundle.get("target_stats")
+        feature_mean = feature_std = None
+        if feature_stats:
+            feature_mean = torch.tensor(feature_stats["mean"], dtype=torch.float32)
+            feature_std = torch.tensor(feature_stats["std"], dtype=torch.float32)
+
         def predict_stgcn(reference_speed: float, timestamp: datetime) -> float:
             time_feats = _cyclical_features(timestamp)
             # Build (1, seq_len, N, F): identical speed across sensors/timesteps,
@@ -230,8 +239,12 @@ class BenchmarkPredictionService:
             tensor = torch.tensor([row] * seq_len, dtype=torch.float32).unsqueeze(0).unsqueeze(2).expand(
                 1, seq_len, num_sensors, len(STGCN_FEATURE_COLS)
             )
+            if feature_mean is not None:
+                tensor = (tensor - feature_mean) / feature_std
             with torch.no_grad():
                 out = model(tensor).squeeze(0).cpu().numpy()
+            if target_stats:
+                out = out * float(target_stats["std"]) + float(target_stats["mean"])
             return float(np.mean(out))
 
         return predict_stgcn

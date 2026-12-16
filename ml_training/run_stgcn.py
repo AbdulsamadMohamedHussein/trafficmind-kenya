@@ -126,13 +126,20 @@ def train_one_horizon(
     )
     elapsed = time.perf_counter() - started
 
-    val_pred = predict_stgcn(model, val_x)
-    test_pred = predict_stgcn(model, test_x)
+    # Undo the training-time standardisation so metrics are in km/h.
+    feature_stats = (
+        torch.tensor(train_metrics["feature_mean"], dtype=torch.float32),
+        torch.tensor(train_metrics["feature_std"], dtype=torch.float32),
+    )
+    target_stats = (train_metrics["target_mean"], train_metrics["target_std"])
+    val_pred = predict_stgcn(model, val_x, feature_stats=feature_stats, target_stats=target_stats)
+    test_pred = predict_stgcn(model, test_x, feature_stats=feature_stats, target_stats=target_stats)
     validation_metrics = evaluate(val_y.numpy().ravel(), val_pred.ravel())
     test_metrics = evaluate(test_y.numpy().ravel(), test_pred.ravel())
     print(
         f"  stgcn            validation MAE={validation_metrics['mae']:.2f} "
-        f"test MAE={test_metrics['mae']:.2f} WAPE={test_metrics['wape']:.1f}% ({elapsed:.1f}s)"
+        f"test MAE={test_metrics['mae']:.2f} WAPE={test_metrics['wape']:.1f}% ({elapsed:.1f}s) "
+        f"pred_std={float(np.std(test_pred)):.2f}"
     )
 
     CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
@@ -150,6 +157,14 @@ def train_one_horizon(
             },
             "adjacency": adjacency,
             "features": STGCN_FEATURE_COLS,
+            "feature_stats": {
+                "mean": train_metrics["feature_mean"],
+                "std": train_metrics["feature_std"],
+            },
+            "target_stats": {
+                "mean": train_metrics["target_mean"],
+                "std": train_metrics["target_std"],
+            },
             "sensors": sensors,
             "horizon_steps": horizon_steps,
             "dataset": dataset_name,

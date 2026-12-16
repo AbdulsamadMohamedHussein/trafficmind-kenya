@@ -1,0 +1,224 @@
+{
+  "run_id": "20261216T131316Z",
+  "created_at": "2026-12-16T13:26:47.218703+00:00",
+  "dataset": "metr-la",
+  "verification": {
+    "path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\data\\raw\\METR-LA.csv",
+    "size_mb": 69.43,
+    "md5": "d3adaa79856bf610f25558fc242c7190",
+    "md5_matches": true
+  },
+  "quality": {
+    "rows": 34272,
+    "sensors": 207,
+    "start": "2012-03-01T00:00:00",
+    "end": "2012-06-27T23:55:00",
+    "interval_minutes": 5,
+    "missing_percent": 0.0,
+    "zero_encoded_missing_percent": 8.11,
+    "sensors_above_90_percent_coverage": 173,
+    "total_values": 7094304
+  },
+  "config": {
+    "model": "stgcn",
+    "sensors": [
+      "767523",
+      "764106",
+      "717608",
+      "767542",
+      "767541",
+      "772596",
+      "772168",
+      "767351",
+      "718066",
+      "764120"
+    ],
+    "horizons": [
+      1,
+      3,
+      6
+    ],
+    "epochs": 20,
+    "hidden": 32,
+    "seq_len": 6,
+    "train_fraction": 0.7,
+    "validation_fraction": 0.15,
+    "seed": 42
+  },
+  "experiments": [
+    {
+      "dataset": "metr-la",
+      "horizon_steps": 1,
+      "horizon_minutes": 5,
+      "rows": {
+        "train": 22066,
+        "validation": 4726,
+        "test": 4718
+      },
+      "models": {
+        "stgcn": {
+          "validation": {
+            "mae": 1.8920399872165992,
+            "rmse": 3.628964152484504,
+            "wape": 3.013994142406638,
+            "mape_speed_ge_20": 3.486361185184577,
+            "samples": 47260
+          },
+          "test": {
+            "mae": 1.9711040936874706,
+            "rmse": 3.8322191328330533,
+            "wape": 3.1314150461420165,
+            "mape_speed_ge_20": 3.6275050927052956,
+            "samples": 47180
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_stgcn_h5.joblib",
+          "seconds": 277.41,
+          "training": {
+            "best_val_mae": 0.21367537129569697,
+            "standardized": true,
+            "feature_mean": [
+              62.79100799560547,
+              62.79301452636719,
+              62.79486846923828,
+              62.79667663574219,
+              0.003218955360352993,
+              0.0009430166101083159,
+              -0.02574627846479416,
+              -0.01757042296230793,
+              0.29624685645103455
+            ],
+            "feature_std": [
+              8.856009483337402,
+              8.851057052612305,
+              8.846559524536133,
+              8.841650009155273,
+              0.7095663547515869,
+              0.704552948474884,
+              0.7064056992530823,
+              0.7070429921150208,
+              0.4566013813018799
+            ],
+            "target_mean": 62.793174743652344,
+            "target_std": 8.847142219543457
+          }
+        }
+      }
+    },
+    {
+      "dataset": "metr-la",
+      "horizon_steps": 3,
+      "horizon_minutes": 15,
+      "rows": {
+        "train": 21893,
+        "validation": 4681,
+        "test": 4675
+      },
+      "models": {
+        "stgcn": {
+          "validation": {
+            "mae": 2.1036399443112384,
+            "rmse": 4.2839734577746995,
+            "wape": 3.3508277929129036,
+            "mape_speed_ge_20": 3.9410049089287713,
+            "samples": 46810
+          },
+          "test": {
+            "mae": 2.2001707234510124,
+            "rmse": 4.501248952197012,
+            "wape": 3.4957098413289938,
+            "mape_speed_ge_20": 4.091627830909912,
+            "samples": 46750
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_stgcn_h15.joblib",
+          "seconds": 269.32,
+          "training": {
+            "best_val_mae": 0.2363645902557953,
+            "standardized": true,
+            "feature_mean": [
+              62.80010223388672,
+              62.80208969116211,
+              62.804264068603516,
+              62.80619430541992,
+              0.0036361683160066605,
+              0.0018647289834916592,
+              -0.027629347518086433,
+              -0.01769513450562954,
+              0.2973545491695404
+            ],
+            "feature_std": [
+              8.835308074951172,
+              8.8292236328125,
+              8.823712348937988,
+              8.818964958190918,
+              0.7103593349456787,
+              0.7037543654441833,
+              0.7067474126815796,
+              0.7066320180892944,
+              0.45709407329559326
+            ],
+            "target_mean": 62.79322052001953,
+            "target_std": 8.850704193115234
+          }
+        }
+      }
+    },
+    {
+      "dataset": "metr-la",
+      "horizon_steps": 6,
+      "horizon_minutes": 30,
+      "rows": {
+        "train": 21704,
+        "validation": 4635,
+        "test": 4623
+      },
+      "models": {
+        "stgcn": {
+          "validation": {
+            "mae": 2.3147307209006662,
+            "rmse": 4.859612253283759,
+            "wape": 3.6864982151595878,
+            "mape_speed_ge_20": 4.2827244931120685,
+            "samples": 46350
+          },
+          "test": {
+            "mae": 2.433379540720879,
+            "rmse": 5.083913086668373,
+            "wape": 3.866617926024358,
+            "mape_speed_ge_20": 4.444411866487343,
+            "samples": 46230
+          },
+          "model_path": "C:\\Users\\hp\\Desktop\\TRAFFICMIND-KENYA\\ml_training\\checkpoints\\metr-la_stgcn_h30.joblib",
+          "seconds": 255.41,
+          "training": {
+            "best_val_mae": 0.2600855629329812,
+            "standardized": true,
+            "feature_mean": [
+              62.80884552001953,
+              62.811500549316406,
+              62.814327239990234,
+              62.81682205200195,
+              0.0037488648667931557,
+              0.003273708513006568,
+              -0.029626162722706795,
+              -0.018706507980823517,
+              0.2986884117126465
+            ],
+            "feature_std": [
+              8.82005786895752,
+              8.812875747680664,
+              8.805747985839844,
+              8.799346923828125,
+              0.7110381126403809,
+              0.703051745891571,
+              0.7073066234588623,
+              0.7059542536735535,
+              0.45768308639526367
+            ],
+            "target_mean": 62.79338073730469,
+            "target_std": 8.861113548278809
+          }
+        }
+      }
+    }
+  ]
+}
