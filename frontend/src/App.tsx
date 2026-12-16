@@ -209,9 +209,20 @@ function SkeletonMetrics() {
   );
 }
 
+/** Journey values carried in the URL, so a trip can be shared or reloaded. */
+type JourneyValues = { origin: string; destination: string };
+
+function readJourneyFromUrl(): JourneyValues | null {
+  const params = new URLSearchParams(window.location.search);
+  const origin = params.get("from")?.trim() ?? "";
+  const destination = params.get("to")?.trim() ?? "";
+  return origin && destination ? { origin, destination } : null;
+}
+
 export default function App() {
-  const [origin, setOrigin] = useState("Jomo Kenyatta International Airport, Nairobi");
-  const [destination, setDestination] = useState("Westlands, Nairobi");
+  const initialJourney = useRef(readJourneyFromUrl());
+  const [origin, setOrigin] = useState(initialJourney.current?.origin ?? "Jomo Kenyatta International Airport, Nairobi");
+  const [destination, setDestination] = useState(initialJourney.current?.destination ?? "Westlands, Nairobi");
   const [route, setRoute] = useState<RouteResponse | null>(null);
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [routeWeather, setRouteWeather] = useState<RouteWeatherResponse | null>(null);
@@ -220,6 +231,7 @@ export default function App() {
   const [flowMessage, setFlowMessage] = useState("");
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [detailsBusy, setDetailsBusy] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [predictionStatus, setPredictionStatus] = useState<PredictionStatus | null>(null);
   const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
   const [selectedModel, setSelectedModel] = useState("gradient-boosting");
@@ -243,6 +255,41 @@ export default function App() {
 
   useEffect(() => () => {
     if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
+  }, []);
+
+  // A shared link carries the journey in the URL, so opening one runs the
+  // search immediately instead of showing an empty planner.
+  useEffect(() => {
+    const journey = initialJourney.current;
+    if (journey) void runRouteSearch(undefined, journey, false);
+    // Only for the URL the page was opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Back and forward walk between journeys; a bare URL clears the results.
+  useEffect(() => {
+    function handlePopState() {
+      const journey = readJourneyFromUrl();
+      if (!journey) {
+        setOrigin("Jomo Kenyatta International Airport, Nairobi");
+        setDestination("Westlands, Nairobi");
+        setRoute(null);
+        setWeather(null);
+        setRouteWeather(null);
+        setRouteSegments(null);
+        setSegmentPredictions(null);
+        setLiveFlow(null);
+        setFlowMessage("");
+        setError("");
+        return;
+      }
+      setOrigin(journey.origin);
+      setDestination(journey.destination);
+      void runRouteSearch(undefined, journey, false);
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function toggleTracking() {
@@ -387,7 +434,15 @@ export default function App() {
     }
   }
 
-  async function runRouteSearch(originCoordinates?: LivePosition) {
+  async function runRouteSearch(
+    originCoordinates?: LivePosition,
+    values?: JourneyValues,
+    updateHistory = true
+  ) {
+    // An explicit pair comes from the URL (a shared link or the back button),
+    // otherwise the search uses what is typed in the form.
+    const journeyOrigin = values?.origin ?? origin;
+    const journeyDestination = values?.destination ?? destination;
     setBusy(true);
     setError("");
     setRoute(null);
@@ -408,14 +463,25 @@ export default function App() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          origin,
-          destination,
+          origin: journeyOrigin,
+          destination: journeyDestination,
           ...(originCoordinates ? { origin_coordinates: originCoordinates } : {})
         })
       });
       const data = await response.json() as RouteResponse & { detail?: string };
       if (!response.ok) throw new Error(data.detail || "Route search failed.");
       setRoute(data);
+      // Only a successful journey becomes a history entry, so the back button
+      // walks between real searches instead of failed ones.
+      if (updateHistory) {
+        const current = readJourneyFromUrl();
+        if (!current || current.origin !== journeyOrigin || current.destination !== journeyDestination) {
+          const url = new URL(window.location.href);
+          url.searchParams.set("from", journeyOrigin);
+          url.searchParams.set("to", journeyDestination);
+          window.history.pushState({ from: journeyOrigin, to: journeyDestination }, "", url);
+        }
+      }
       setSelectedRouteIndex(0);
       await loadJourneyDetails(data, 0);
     } catch (caught) {
@@ -429,6 +495,17 @@ export default function App() {
     if (!route || index === selectedRouteIndex) return;
     setSelectedRouteIndex(index);
     await loadJourneyDetails(route, index);
+  }
+
+  /** The current URL already carries this journey, so copying it shares it. */
+  async function copyJourneyLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 2500);
+    } catch {
+      setLinkCopied(false);
+    }
   }
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
@@ -544,6 +621,11 @@ export default function App() {
             <button type="button" className="secondary" onClick={toggleTracking}>
               {tracking ? "Stop live position" : "Track my live position"}
             </button>
+            {route && (
+              <button type="button" className="secondary" onClick={() => void copyJourneyLink()}>
+                {linkCopied ? "Link copied" : "Copy journey link"}
+              </button>
+            )}
             {currentPosition && (
               <p className="muted">
                 Live position {currentPosition.latitude.toFixed(5)}, {currentPosition.longitude.toFixed(5)}
