@@ -30,7 +30,12 @@ def _generate_answer(question: str, docs: list[RetrievedDocument]) -> str:
             "I could not find any relevant information in the knowledge base to "
             "answer this question."
         )
-    lines = [f"Based on the traffic knowledge base, here is what relates to your question:"]
+    # Echo the question so the answer reads as a reply; an LLM-backed
+    # implementation would use it to condition generation.
+    asked = question.strip()
+    if len(asked) > 120:
+        asked = asked[:117].rstrip() + "..."
+    lines = [f'Based on the traffic knowledge base, here is what relates to "{asked}":']
     for doc in docs:
         title = doc.document_name
         if doc.publication_date:
