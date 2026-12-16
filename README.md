@@ -76,6 +76,8 @@ Benchmark forecasting runs use METR-LA (Los Angeles) and PEMS-BAY (San Francisco
 
 backend\.venv\Scripts\python.exe -m ml_training.run_baselines --dataset metr-la --download
 backend\.venv\Scripts\python.exe -m ml_training.run_baselines --dataset metr-la --sensors 10 --horizons 1,3,6 --models persistence,historical-mean,ridge,random-forest,gradient-boosting --plots --register-db
+backend\.venv\Scripts\python.exe -m ml_training.run_deep --dataset metr-la --sensors 10 --horizons 1,3,6
+backend\.venv\Scripts\python.exe -m ml_training.run_stgcn --dataset metr-la --sensors 10 --horizons 1,3,6
 
 Horizons are expressed in 5-minute steps (1 = 5 min, 3 = 15 min, 6 = 30 min). Models are compared on the same chronological splits, and every learned parameter is fitted on the training window only.
 Outputs: data/metadata/<dataset>_dataset.json (provenance), data/metadata/experiments/*.json (metrics), data/metadata/figures/*.png (charts), ml_training/checkpoints/*.joblib (models, ignored by git).
@@ -96,6 +98,7 @@ OSRM route durations are routing estimates, not live traffic measurements.
 Google Routes API durations are provider traffic-aware estimates, not TrafficMind predictions.
 Open-Meteo provides real weather data sampled at a spatial grid, not at every road segment.
 METR-LA and PEMS-BAY are United States research datasets, not Kenyan observations.
+Benchmark speeds are recorded in miles per hour; the API converts them to km/h at the boundary, so prediction fields ending in _kmh are kilometres per hour.
 A live Kenyan traffic provider has not yet been connected.
 Traffic forecasting (gradient boosting, LSTM and STGCN), retrieval-augmented question answering over Kenyan road-safety documents, and address search are implemented and covered by tests; those models are validated on the benchmarks named above and never presented as Kenyan predictions. Computer vision remains a scaffold awaiting datasets.
 Never present simulated or missing traffic data as real observations.
@@ -108,7 +111,7 @@ POST /api/v1/routes/preview
 POST /api/v1/routes/segments
 GET  /api/v1/traffic/status
 GET  /api/v1/places/autocomplete
-GET  /api/v1/predictions/status
+GET  /api/v1/predictions/status?model={gradient-boosting|lstm|stgcn}
 POST /api/v1/predictions/for-segments?model={gradient-boosting|lstm|stgcn}
 GET  /api/v1/predictions/segments/{segment_id}?model={gradient-boosting|lstm|stgcn}
 POST /api/v1/assistant/ask
