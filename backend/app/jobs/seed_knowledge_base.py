@@ -93,19 +93,9 @@ def main() -> None:
     session = SessionLocal()
     service = KnowledgeService()
     inserted = 0
-    backfilled = 0
     for doc in DOCUMENTS:
         existing = session.query(KnowledgeDocument).filter_by(document_name=doc["name"]).first()
         if existing:
-            # Backfill the native pgvector column for documents seeded before
-            # the pgvector migration existed.
-            if existing.embedding_vector is None and service._check_pgvector(session):
-                docs = service._load_corpus(session)
-                contents = [d.document_content for d in docs]
-                service._embedder.fit(contents)
-                existing.embedding_vector = service._embedder.embed_one(existing.document_content)
-                session.commit()
-                backfilled += 1
             continue
         service.ingest(
             session,
@@ -115,7 +105,13 @@ def main() -> None:
             publication_date=doc["publication_date"],
         )
         inserted += 1
-    print(f"Knowledge base seeded: {inserted} new document(s) added, {backfilled} backfilled.")
+    # Embed the whole corpus together (also backfills pgvector for documents
+    # seeded before the vector column existed).
+    reindexed = service.reindex(session)
+    print(
+        f"Knowledge base seeded: {inserted} new document(s) added, "
+        f"{reindexed} document(s) re-embedded."
+    )
     session.close()
 
 

@@ -62,11 +62,40 @@ class KnowledgeService:
         if self._pgvector_available is not None:
             return self._pgvector_available
         try:
-            session.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")).scalar()
-            self._pgvector_available = True
+            installed = session.execute(
+                text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+            ).scalar()
+            self._pgvector_available = installed is not None
         except Exception:
             self._pgvector_available = False
         return self._pgvector_available
+
+    def reindex(self, session: Session) -> int:
+        """Refit on the whole corpus and rewrite every stored embedding.
+
+        TF-IDF vocabulary positions depend on the corpus the vectorizer was fit
+        on, so a document embedded when the corpus was smaller ends up with
+        coordinates that no longer line up with a freshly embedded query. Every
+        document is therefore re-embedded together whenever the corpus changes.
+
+        Returns the number of documents re-embedded.
+        """
+        docs = self._load_corpus(session)
+        if not docs:
+            return 0
+        contents = [doc.document_content for doc in docs]
+        self._embedder.fit(contents)
+        matrix = self._embedder.embed(contents)
+        use_pgvector = self._check_pgvector(session)
+        for index, doc in enumerate(docs):
+            embedding = [float(value) for value in matrix[index]]
+            doc.embedding = embedding
+            if use_pgvector:
+                doc.embedding_vector = embedding
+        session.commit()
+        self._cache = {doc.id: matrix[i] for i, doc in enumerate(docs)}
+        self._dirty = False
+        return len(docs)
 
     def ingest(
         self,
@@ -76,7 +105,7 @@ class KnowledgeService:
         source: str | None = None,
         publication_date: date | None = None,
     ) -> KnowledgeDocument:
-        """Insert a document and cache its embedding."""
+        """Insert a document and refresh the embedding of the whole corpus."""
         doc = KnowledgeDocument(
             document_name=name,
             document_content=content,
@@ -85,16 +114,10 @@ class KnowledgeService:
         )
         session.add(doc)
         session.flush()
-        # Fit on the full corpus (including this document) and store the embedding.
-        docs = self._load_corpus(session)
-        contents = [d.document_content for d in docs]
-        self._embedder.fit(contents)
-        embedding = self._embedder.embed_one(content)
-        doc.embedding = embedding
-        if self._check_pgvector(session):
-            doc.embedding_vector = embedding
+        # Embedding every document together keeps all stored vectors on one
+        # vocabulary; embedding just the new row would misalign the rest.
+        self.reindex(session)
         self._dirty = True
-        session.commit()
         return doc
 
     def _search_pgvector(self, session: Session, query: str, top_k: int) -> list[RetrievedDocument]:
