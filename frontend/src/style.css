@@ -70,6 +70,8 @@ button:disabled { opacity: .6; cursor: wait; }
 .skeleton-value { height: 16px; width: 45%; }
 .skeleton-value-lg { height: 28px; width: 55%; }
 .empty-state { margin: 12px 0 0; padding: 12px 14px; border: 1px dashed #2b5266; border-radius: 10px; background: #0a1d2a; color: #849ead; font-size: 11px; line-height: 1.6; }
+.results-tabs { display: none; }
+.results-group { display: block; }
 .spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(32, 201, 154, .22); border-top-color: #20c99a; animation: spinner-turn .8s linear infinite; flex: none; }
 @keyframes spinner-turn { to { transform: rotate(360deg); } }
 .panel-status { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; color: #8cd9c2; font-size: 11px; letter-spacing: .3px; }
@@ -147,6 +149,15 @@ footer { text-align: center; padding: 25px 0 5px; color: #668294; font-size: 9px
   .status-row { flex-wrap: wrap; row-gap: 4px; }
   .status-row strong, .sample-row strong, .sample-row span { overflow-wrap: anywhere; text-align: right; }
   .sample-row span { text-align: left; }
+  /* The panel is three screens tall on a phone, so split it into tabs. The
+     desktop layout keeps every section visible. */
+  .results-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0 0 14px; padding: 4px; border: 1px solid #1d394c; border-radius: 10px; background: #0a1d2a; }
+  .results-tabs button { padding: 9px 6px; border: 0; border-radius: 8px; background: transparent; color: #8fb0bd; font-size: 11px; font-weight: 700; text-transform: capitalize; cursor: pointer; }
+  .results-tabs button.active { background: #14313f; color: #eff8fa; }
+  .results-group { display: none; }
+  .results-panel[data-tab="overview"] .group-overview,
+  .results-panel[data-tab="roads"] .group-roads,
+  .results-panel[data-tab="forecast"] .group-forecast { display: block; }
 }
 .brand-logo { width:58px; height:58px; object-fit:contain; display:block; flex-shrink:0; filter:drop-shadow(0 7px 16px rgba(25,189,145,.22)); }
 .brand-copy { display:flex; flex-direction:column; justify-content:center; }

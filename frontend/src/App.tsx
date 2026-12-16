@@ -232,6 +232,8 @@ export default function App() {
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  // Only used on phones, where the results panel is split into three screens.
+  const [resultsTab, setResultsTab] = useState<"overview" | "roads" | "forecast">("overview");
   const resultsRef = useRef<HTMLElement | null>(null);
   const [predictionStatus, setPredictionStatus] = useState<PredictionStatus | null>(null);
   const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
@@ -690,7 +692,7 @@ export default function App() {
           />
           <p className="map-disclaimer">Base map tiles and road geometry come from OpenStreetMap (ODbL). Road colours appear only when a TomTom live traffic key is configured; otherwise the route stays uncoloured instead of showing guessed congestion.</p>
         </section>
-        <section className="panel results-panel" ref={resultsRef}>
+        <section className="panel results-panel" ref={resultsRef} data-tab={resultsTab}>
           <p className="eyebrow">JOURNEY INTELLIGENCE</p>
           <h2>Journey analysis</h2>
           {(busy || detailsBusy) && (
@@ -699,6 +701,23 @@ export default function App() {
               {busy ? "Calculating your journey…" : "Loading this route…"}
             </p>
           )}
+          {selectedRoute && (
+            <div className="results-tabs" role="tablist" aria-label="Journey analysis sections">
+              {(["overview", "roads", "forecast"] as const).map((tab) => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={tab}
+                  aria-selected={resultsTab === tab}
+                  className={resultsTab === tab ? "active" : ""}
+                  onClick={() => setResultsTab(tab)}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="results-group group-overview">
           {route && route.routes.length === 1 && (
             <p className="route-options-note">
               The routing provider returned a single route for this trip, so there is no alternative to choose from.
@@ -806,6 +825,8 @@ export default function App() {
               <p className="map-disclaimer">Sampled with Open-Meteo at {routeWeather.sample_count} evenly spaced points along the route geometry.</p>
             </div>
           )}
+          </div>
+          <div className="results-group group-roads">
           {routeSegments && routeSegments.segments.length > 0 ? (
             <div className="road-route">
               <p className="eyebrow">ROADS ON THIS ROUTE</p>
@@ -855,6 +876,8 @@ export default function App() {
           ) : flowMessage ? (
             <p className="empty-state">{flowMessage}</p>
           ) : null}
+          </div>
+          <div className="results-group group-forecast">
           {segmentPredictions && segmentPredictions.segments.length > 0 ? (
             <div className="road-route">
               <div className="predictions-header">
@@ -909,6 +932,7 @@ export default function App() {
               <SkeletonRows rows={2} />
             </div>
           ) : null}
+          </div>
           {route && <div className="notice"><strong>Routing data limitation</strong><p>{route.traffic_note}</p><small>{routeWeather ? "Journey weather is sampled along the route with Open-Meteo, not measured at every road segment." : "Weather shown is measured at the journey origin only."}</small></div>}
           <div className="notice"><strong>Next development milestone</strong><p>Connect a licensed Kenyan traffic source so forecasts can be trained on Kenyan observations. Forecasting models are validated on public benchmark data only and are not served as Kenya predictions.</p></div>
         </section>

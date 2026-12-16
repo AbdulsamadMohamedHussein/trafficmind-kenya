@@ -69,7 +69,16 @@ async def preview_route(request: RouteRequest) -> dict[str, Any]:
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"Routing provider error: {exc}") from exc
+        # Provider text ("Invalid status code '629'...") is not something a
+        # traveller should read in the results panel; the cause is kept in the
+        # chained exception for the server log.
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "The address search or routing provider is busy or rate limiting "
+                "requests. Please try again in a moment."
+            ),
+        ) from exc
     if not routes:
         raise HTTPException(status_code=404, detail="No driving route was found.")
     return {
