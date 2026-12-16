@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import OsmRouteMap from "./maps/OsmRouteMap";
+import OsmRouteMap, { type CongestionLevel, type SegmentColour } from "./maps/OsmRouteMap";
 import PlaceAutocomplete from "./components/PlaceAutocomplete";
 import "./style.css";
 
@@ -39,7 +39,28 @@ type RouteSegmentsResponse = {
     overlap_km: number;
     segment_km: number;
     coverage: number;
+    /** Drawable parts of the segment as [longitude, latitude] pairs. */
+    geometry: [number, number][][];
   }[];
+};
+
+type LiveFlowSegment = {
+  road_segment_id: number;
+  road_name: string;
+  current_speed_kmh: number;
+  free_flow_speed_kmh: number;
+  congestion: CongestionLevel;
+  road_closure: boolean;
+  confidence: number | null;
+  provider: string;
+};
+
+type LiveFlowResponse = {
+  is_live_traffic: boolean;
+  provider: string;
+  observed_at: string;
+  note: string;
+  segments: LiveFlowSegment[];
 };
 
 type PredictionStatus = {
@@ -167,6 +188,8 @@ export default function App() {
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [routeWeather, setRouteWeather] = useState<RouteWeatherResponse | null>(null);
   const [routeSegments, setRouteSegments] = useState<RouteSegmentsResponse | null>(null);
+  const [liveFlow, setLiveFlow] = useState<LiveFlowResponse | null>(null);
+  const [flowMessage, setFlowMessage] = useState("");
   const [predictionStatus, setPredictionStatus] = useState<PredictionStatus | null>(null);
   const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
   const [selectedModel, setSelectedModel] = useState("gradient-boosting");
@@ -261,6 +284,8 @@ export default function App() {
     setRouteWeather(null);
     setRouteSegments(null);
     setSegmentPredictions(null);
+    setLiveFlow(null);
+    setFlowMessage("");
     // Where this route started, so a live-position update cannot immediately
     // request the same route again.
     lastRerouteRef.current = {
@@ -318,6 +343,20 @@ export default function App() {
             if (predictionsResponse.ok) {
               setSegmentPredictions(await predictionsResponse.json() as SegmentPredictionsResponse);
             }
+            // Live congestion colours. A missing provider key answers 503, and
+            // the message is shown instead of colouring roads from a guess.
+            try {
+              const flowResponse = await fetch(`${API_BASE}/api/v1/traffic/flow?segment_ids=${segmentIds.join(",")}`);
+              const flowData = await flowResponse.json() as LiveFlowResponse & { detail?: string };
+              if (flowResponse.ok) {
+                setLiveFlow(flowData);
+                setFlowMessage("");
+              } else {
+                setFlowMessage(flowData.detail || "Live traffic colours are unavailable.");
+              }
+            } catch {
+              setFlowMessage("The live traffic service could not be reached.");
+            }
           }
         }
       }
@@ -366,6 +405,14 @@ export default function App() {
   }
 
   const selectedRoute = route?.routes[0];
+
+  // Only roads the provider actually measured get coloured; the rest stay
+  // uncoloured rather than being painted with an assumption.
+  const segmentColours: SegmentColour[] = (liveFlow?.segments ?? []).flatMap((flow) => {
+    const matched = routeSegments?.segments.find((segment) => segment.road_segment_id === flow.road_segment_id);
+    if (!matched) return [];
+    return matched.geometry.map((coordinates) => ({ coordinates, congestion: flow.congestion }));
+  });
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -412,6 +459,7 @@ export default function App() {
             <div className="status-row"><span>Address search</span><strong className="connected">Photon (OSM)</strong></div>
             <div className="status-row"><span>Routing</span><strong className="connected">{route?.provider === "google" ? "Google Routes" : "OSRM (open)"}</strong></div>
             <div className="status-row"><span>Weather API</span><strong className="connected">Available</strong></div>
+            <div className="status-row"><span>Live traffic colours</span><strong className={liveFlow ? "connected" : "pending"}>{liveFlow ? "TomTom" : "Not configured"}</strong></div>
             <div className="status-row"><span>ML prediction</span><strong className={predictionStatus?.model_loaded ? "connected" : "pending"}>{predictionStatus?.model_loaded ? `${predictionStatus.model_name} (benchmark demo)` : "Not trained"}</strong></div>
             <div className="status-row"><span>Computer vision</span><strong className="pending">Not configured</strong></div>
           </div>
@@ -449,8 +497,9 @@ export default function App() {
             destination={route?.destination ?? null}
             routeCoordinates={selectedRoute?.geometry.coordinates ?? null}
             currentPosition={currentPosition}
+            segmentColours={segmentColours}
           />
-          <p className="map-disclaimer">Base map tiles and road geometry come from OpenStreetMap (ODbL). Durations come from the OSRM demo routing service, with no live traffic feed. OpenStreetMap content is never stored as training data.</p>
+          <p className="map-disclaimer">Base map tiles and road geometry come from OpenStreetMap (ODbL). Road colours appear only when a TomTom live traffic key is configured; otherwise the route stays uncoloured instead of showing guessed congestion.</p>
         </section>
         <section className="panel results-panel">
           <p className="eyebrow">JOURNEY INTELLIGENCE</p>
@@ -515,6 +564,25 @@ export default function App() {
               <p className="map-disclaimer">Matched against OpenStreetMap road segments within a 40 m buffer. Route geometry is not stored.</p>
             </div>
           )}
+          {liveFlow && liveFlow.segments.length > 0 && (
+            <div className="road-route">
+              <p className="eyebrow">LIVE TRAFFIC NOW <span className="demo-tag">TOMTOM</span></p>
+              <div className="sample-list">
+                {liveFlow.segments.slice(0, 6).map((flow) => (
+                  <div className="sample-row" key={`flow-${flow.road_segment_id}`}>
+                    <span>{flow.road_name}</span>
+                    <strong>{Math.round(flow.current_speed_kmh)} km/h</strong>
+                    <small>
+                      {flow.congestion.replace("_", " ")} · free flow {Math.round(flow.free_flow_speed_kmh)} km/h
+                      {flow.road_closure ? " · closed" : ""}
+                    </small>
+                  </div>
+                ))}
+              </div>
+              <p className="map-disclaimer">Live TomTom flow readings for the roads on this route. The congestion band compares the current speed with the road's free-flow speed.</p>
+            </div>
+          )}
+          {!liveFlow && flowMessage && <p className="map-disclaimer">{flowMessage}</p>}
           {segmentPredictions && segmentPredictions.segments.length > 0 && (
             <div className="road-route">
               <div className="predictions-header">

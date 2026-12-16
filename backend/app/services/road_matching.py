@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from sqlalchemy import text
@@ -19,7 +20,8 @@ MATCH_SQL = text(
            rs.road_type,
            rs.road_class,
            round((ST_Length(ST_Intersection(rs.geometry, buffer.geom)::geography) / 1000.0)::numeric, 3) AS overlap_km,
-           round((ST_Length(rs.geometry::geography) / 1000.0)::numeric, 3) AS segment_km
+           round((ST_Length(rs.geometry::geography) / 1000.0)::numeric, 3) AS segment_km,
+           ST_AsGeoJSON(rs.geometry) AS geometry
     FROM road_segments rs, buffer
     WHERE ST_Intersects(rs.geometry, buffer.geom)
     ORDER BY overlap_km DESC
@@ -43,6 +45,24 @@ def build_route_wkt(coordinates: list[list[float]]) -> str:
         parts.append(f"{longitude:.6f} {latitude:.6f}")
 
     return "SRID=4326;LINESTRING(" + ", ".join(parts) + ")"
+
+
+def geometry_parts(raw: str | None) -> list[list[list[float]]]:
+    """Turn stored GeoJSON into drawable [longitude, latitude] parts.
+
+    Stored segments are LineStrings, but a MultiLineString is returned as one
+    part per line so the map never draws a false link between separate pieces.
+    """
+    if not raw:
+        return []
+    parsed = json.loads(raw)
+    coordinates = parsed.get("coordinates") or []
+    parts = coordinates if parsed.get("type") == "MultiLineString" else [coordinates]
+    return [
+        [[float(point[0]), float(point[1])] for point in part]
+        for part in parts
+        if len(part) >= 2
+    ]
 
 
 def match_route_segments(
@@ -69,6 +89,7 @@ def match_route_segments(
                 "overlap_km": round(overlap_km, 3),
                 "segment_km": round(segment_km, 3),
                 "coverage": round(overlap_km / segment_km, 3) if segment_km else 0.0,
+                "geometry": geometry_parts(row["geometry"]),
             }
         )
     return segments

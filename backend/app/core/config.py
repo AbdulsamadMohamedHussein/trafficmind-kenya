@@ -30,6 +30,7 @@ class Settings:
         ]
         self.redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
         self.google_maps_api_key: str = os.getenv("GOOGLE_MAPS_API_KEY", "")
+        self.tomtom_api_key: str = os.getenv("TOMTOM_API_KEY", "")
         self.openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
         self.llm_model: str = os.getenv("LLM_MODEL", "")
 

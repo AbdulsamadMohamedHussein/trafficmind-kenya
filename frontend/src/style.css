@@ -49,6 +49,11 @@ button:disabled { opacity: .6; cursor: wait; }
 .map-setup ol { margin: 0; padding-left: 18px; color: #9bb2bf; font-size: 12px; line-height: 1.8; }
 .map-setup code { background: #081824; border: 1px solid #294659; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
 .map-disclaimer { font-size: 10px; line-height: 1.5; color: #849ead; margin: 12px 0 0; }
+.flow-legend { margin-top: 12px; padding: 12px 14px; border: 1px solid #1d394c; border-radius: 10px; background: #0a1d2a; }
+.flow-legend-items { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 9px 0 7px; }
+.flow-legend-item { display: inline-flex; align-items: center; gap: 6px; color: #cfe4e0; font-size: 11px; }
+.flow-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.flow-legend small { color: #849ead; font-size: 10px; line-height: 1.5; }
 .result-highlight { background: linear-gradient(120deg, #103f3b, #102d3d); border: 1px solid #23675c; padding: 18px; border-radius: 12px; display: grid; gap: 6px; margin: 18px 0; }
 .result-highlight span, .result-highlight small { color: #9ac4c4; font-size: 11px; }
 .result-highlight strong { font-size: 35px; color: #46e2b2; }
