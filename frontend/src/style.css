@@ -105,6 +105,32 @@ footer { text-align: center; padding: 25px 0 5px; color: #668294; font-size: 9px
 .footer-attribution a { color: #7fb7cf; text-decoration: none; border-bottom: 1px dotted #3d647a; }
 @media (max-width: 1100px) { .dashboard { grid-template-columns: 1fr 1fr; } .map-panel { grid-column: 1 / -1; grid-row: 1; } .map-stage, .map-container, .map-setup, .map-fallback { min-height: 420px; } }
 @media (max-width: 700px) { .app-shell { padding: 12px; } .dashboard { grid-template-columns: 1fr; } .map-panel { grid-column: auto; grid-row: auto; } .map-stage, .map-container, .map-setup, .map-fallback { min-height: 350px; } .status-pill { font-size: 8px; padding: 6px; } }
+
+/* Phone pass: the results panel stacks a lot of blocks, so tighten spacing,
+   keep every card comfortable to tap, and stop long road names from pushing
+   values off screen. */
+@media (max-width: 560px) {
+  .topbar { flex-wrap: wrap; row-gap: 10px; }
+  .panel { padding: 14px; border-radius: 14px; }
+  h2 { font-size: 18px; }
+  .results-panel { scroll-margin-top: 10px; }
+  .result-highlight { padding: 14px; margin: 14px 0; }
+  .result-highlight strong { font-size: 28px; }
+  .route-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .route-option { padding: 9px 10px; }
+  .traffic-summary { padding: 12px 13px; margin-bottom: 14px; }
+  .metric-grid { gap: 8px; margin: 14px 0; }
+  .metric { padding: 10px; gap: 6px; }
+  .metric strong { font-size: 16px; }
+  .sample-row { padding: 9px 10px; }
+  .sample-row strong { font-size: 13px; }
+  .sample-row small { line-height: 1.45; }
+  .notice { padding: 11px; margin-top: 11px; }
+  .flow-legend { padding: 10px 12px; }
+  .flow-legend-items { gap: 6px 12px; }
+  .map-container, .map-stage, .map-setup, .map-fallback { min-height: 300px; }
+  footer { font-size: 8px; letter-spacing: 1px; }
+}
 .brand-logo { width:58px; height:58px; object-fit:contain; display:block; flex-shrink:0; filter:drop-shadow(0 7px 16px rgba(25,189,145,.22)); }
 .brand-copy { display:flex; flex-direction:column; justify-content:center; }
 .brand-copy h1 { font-size:26px; letter-spacing:-1.2px; }

@@ -232,6 +232,7 @@ export default function App() {
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const resultsRef = useRef<HTMLElement | null>(null);
   const [predictionStatus, setPredictionStatus] = useState<PredictionStatus | null>(null);
   const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
   const [selectedModel, setSelectedModel] = useState("gradient-boosting");
@@ -511,6 +512,11 @@ export default function App() {
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await runRouteSearch();
+    // On a phone the results sit below the map, so bring them into view once
+    // the journey has actually loaded. GPS re-routes deliberately skip this.
+    if (window.matchMedia("(max-width: 700px)").matches) {
+      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 
   // Drive the route from the live position: when the vehicle has moved far
@@ -684,7 +690,7 @@ export default function App() {
           />
           <p className="map-disclaimer">Base map tiles and road geometry come from OpenStreetMap (ODbL). Road colours appear only when a TomTom live traffic key is configured; otherwise the route stays uncoloured instead of showing guessed congestion.</p>
         </section>
-        <section className="panel results-panel">
+        <section className="panel results-panel" ref={resultsRef}>
           <p className="eyebrow">JOURNEY INTELLIGENCE</p>
           <h2>Journey analysis</h2>
           {route && route.routes.length === 1 && (
