@@ -1,7 +1,7 @@
 # TrafficMind Kenya Development Roadmap
 
 1. Foundations: Python, JavaScript, Git and HTTP.
-2. Frontend: React, TypeScript and Google Maps JavaScript API.
+2. Frontend: React, TypeScript and Leaflet with OpenStreetMap tiles.
 3. Backend: FastAPI, REST APIs and testing.
 4. Database: PostgreSQL, SQL and PostGIS.
 5. Data engineering: traffic and weather collection.

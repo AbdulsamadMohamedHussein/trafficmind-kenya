@@ -7,13 +7,13 @@ Intelligent traffic analysis, route planning, weather integration and traffic pr
 INITIAL PILOT: Nairobi, with architecture designed for Mombasa, Kisumu, Nakuru, Eldoret and other Kenyan cities.
 
 ## TECHNOLOGY STACK
-Frontend: React, TypeScript, Vite, Google Maps JavaScript API.
+Frontend: React, TypeScript, Vite, Leaflet with OpenStreetMap tiles.
 Backend: Python, FastAPI, HTTPX.
 Database: PostgreSQL, PostGIS, SQLAlchemy, Alembic (host port 5434).
 Infrastructure: Docker, Redis.
 Weather: Open-Meteo.
-Geocoding: OpenStreetMap Nominatim (interim, Google Places API planned).
-Routing: OSRM demonstration server (interim, Google Routes API planned).
+Geocoding: OpenStreetMap Nominatim (routing) and Photon (address search), both keyless.
+Routing: OSRM demonstration server (interim, Google Routes API optional).
 Future AI: Scikit-learn, XGBoost, PyTorch, YOLO, OpenCV, RAG and LLM APIs.
 
 ## REQUIREMENTS
@@ -60,7 +60,9 @@ Frontend: http://localhost:5173
 Copy .env.example to .env in the project root.
 The local database uses the development credentials in that file. Change them before production.
 
-For the map, create frontend/.env with VITE_GOOGLE_MAPS_API_KEY set to a browser key restricted to http://localhost:5173. The backend Google key stays in the root .env and is never exposed to the browser.
+No map or geocoding key is required. Map tiles and address search come from OpenStreetMap data: Leaflet renders the tiles, and the backend proxies Photon for suggestions. Copy frontend/.env.example to frontend/.env if you need to override VITE_API_BASE_URL.
+
+Google Maps and Google Routes remain optional upgrades. Setting GOOGLE_MAPS_API_KEY in the root .env switches routing to the Google Routes API; it is never exposed to the browser.
 
 ## CURRENT MVP CAPABILITIES
 1. Search locations within Kenya.
