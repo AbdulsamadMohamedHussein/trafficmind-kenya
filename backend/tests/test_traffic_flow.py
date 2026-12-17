@@ -6,6 +6,8 @@ touches the network or the real road_segments table.
 
 from __future__ import annotations
 
+import time
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -217,15 +219,23 @@ def _install_fake_tile_client(
     *,
     content: bytes = PNG_BYTES,
     error: Exception | None = None,
+    fail_times: int | None = None,
+    status_error: int | None = None,
 ) -> dict:
     captured: dict = {"urls": [], "params": []}
 
     class FakeResponse:
-        def __init__(self) -> None:
+        def __init__(self, status_code: int = 200) -> None:
             self.content = content
+            self.status_code = status_code
 
         def raise_for_status(self) -> None:
-            return None
+            if self.status_code >= 400:
+                raise httpx.HTTPStatusError(
+                    "provider rejected the request",
+                    request=httpx.Request("GET", "https://example.test/tile.png"),
+                    response=self,
+                )
 
     class FakeClient:
         def __init__(self, *args, **kwargs) -> None:
@@ -240,12 +250,25 @@ def _install_fake_tile_client(
         async def get(self, url: str, params: dict | None = None) -> FakeResponse:
             captured["urls"].append(url)
             captured["params"].append(params or {})
-            if error is not None:
+            if status_error is not None:
+                return FakeResponse(status_error)
+            if error is not None and (fail_times is None or len(captured["urls"]) <= fail_times):
                 raise error
             return FakeResponse()
 
     monkeypatch.setattr(traffic.httpx, "AsyncClient", FakeClient)
     return captured
+
+
+def _skip_backoff(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record the waits instead of actually waiting them out."""
+    delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        delays.append(seconds)
+
+    monkeypatch.setattr(traffic.asyncio, "sleep", fake_sleep)
+    return delays
 
 
 def test_traffic_tile_needs_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -284,9 +307,91 @@ def test_traffic_tile_rejects_impossible_coordinates(monkeypatch: pytest.MonkeyP
 
 def test_traffic_tile_reports_a_provider_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
-    _install_fake_tile_client(monkeypatch, error=httpx.HTTPError("provider down"))
+    _skip_backoff(monkeypatch)
+    captured = _install_fake_tile_client(monkeypatch, error=httpx.HTTPError("provider down"))
 
     response = client.get("/api/v1/traffic/tiles/12/2415/2268.png")
 
     assert response.status_code == 502
     assert "could not serve" in response.json()["detail"]
+    # Every attempt was spent before giving up.
+    assert len(captured["urls"]) == traffic.TILE_MAX_ATTEMPTS
+
+
+def test_traffic_tile_recovers_from_a_transient_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One blip should not leave a hole in the overlay."""
+    monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
+    delays = _skip_backoff(monkeypatch)
+    captured = _install_fake_tile_client(
+        monkeypatch, error=httpx.ConnectError("temporary"), fail_times=1
+    )
+
+    response = client.get("/api/v1/traffic/tiles/12/2415/2268.png")
+
+    assert response.status_code == 200
+    assert response.content == PNG_BYTES
+    assert len(captured["urls"]) == 2
+    assert len(delays) == 1
+
+
+def test_traffic_tile_backoff_grows_between_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Repeated failures must wait longer each time, not hammer the provider."""
+    monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
+    delays = _skip_backoff(monkeypatch)
+    _install_fake_tile_client(monkeypatch, error=httpx.ConnectError("temporary"))
+
+    client.get("/api/v1/traffic/tiles/12/2415/2268.png")
+
+    assert len(delays) == traffic.TILE_MAX_ATTEMPTS - 1
+    assert delays[1] > delays[0]
+
+
+def test_traffic_tile_does_not_retry_a_rejected_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A refused key is permanent, so retrying only wastes quota."""
+    monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
+    _skip_backoff(monkeypatch)
+    captured = _install_fake_tile_client(monkeypatch, status_error=403)
+
+    response = client.get("/api/v1/traffic/tiles/12/2415/2268.png")
+
+    assert response.status_code == 502
+    assert len(captured["urls"]) == 1
+
+
+def test_traffic_tile_serves_a_stale_copy_when_the_provider_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An older tile is better than a gap, as long as it is marked as stale."""
+    monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
+    _skip_backoff(monkeypatch)
+    _install_fake_tile_client(monkeypatch, error=httpx.HTTPError("provider down"))
+    # Older than the fresh window but inside the fallback window.
+    stale_bytes = b"stale-tile-bytes"
+    traffic._tile_cache[(12, 2415, 2268)] = (
+        time.monotonic() - (traffic.TILE_CACHE_TTL_SECONDS + 60),
+        stale_bytes,
+    )
+
+    response = client.get("/api/v1/traffic/tiles/12/2415/2268.png")
+
+    assert response.status_code == 200
+    assert response.content == stale_bytes
+    assert response.headers["X-Tile-State"] == "stale"
+    assert f"max-age={traffic.TILE_STALE_MAX_AGE_SECONDS}" in response.headers["Cache-Control"]
+
+
+def test_traffic_tile_drops_a_copy_that_is_too_old_to_stand_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Past the fallback window the proxy tells the truth and fails."""
+    monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
+    _skip_backoff(monkeypatch)
+    _install_fake_tile_client(monkeypatch, error=httpx.HTTPError("provider down"))
+    traffic._tile_cache[(12, 2415, 2268)] = (
+        time.monotonic() - (traffic.TILE_STALE_SERVE_SECONDS + 30),
+        b"ancient",
+    )
+
+    response = client.get("/api/v1/traffic/tiles/12/2415/2268.png")
+
+    assert response.status_code == 502

@@ -7,6 +7,7 @@ provider key the endpoint answers 503 so the map can stay honestly uncoloured.
 from __future__ import annotations
 
 import asyncio
+import random
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -36,6 +37,11 @@ FLOW_TILE_MAX_ZOOM = 18
 # Provider tiles change slowly, so a short in-process cache keeps repeat pans and
 # reloads from spending the daily request quota.
 TILE_CACHE_TTL_SECONDS = 120
+# Tiles stay in memory longer than they stay fresh: an expired tile is still a
+# better answer than a hole in the overlay when the provider is briefly down.
+TILE_STALE_SERVE_SECONDS = 600
+# A stale tile is only good for a short while, so the browser comes back soon.
+TILE_STALE_MAX_AGE_SECONDS = 30
 MAX_CACHED_TILES = 400
 _tile_cache: dict[tuple[int, int, int], tuple[float, bytes]] = {}
 
@@ -142,8 +148,8 @@ async def traffic_flow(segment_ids: str, session: Session = Depends(get_db)) -> 
 
 
 def _prune_tile_cache(now: float) -> None:
-    """Drop stale tiles, and the oldest ones if the cache has grown too large."""
-    expired = [key for key, (stored_at, _) in _tile_cache.items() if now - stored_at >= TILE_CACHE_TTL_SECONDS]
+    """Drop tiles past the fallback window, and the oldest if the cache is too large."""
+    expired = [key for key, (stored_at, _) in _tile_cache.items() if now - stored_at >= TILE_STALE_SERVE_SECONDS]
     for key in expired:
         _tile_cache.pop(key, None)
     while len(_tile_cache) >= MAX_CACHED_TILES:
@@ -152,16 +158,29 @@ def _prune_tile_cache(now: float) -> None:
 
 
 # A map view asks for a dozen tiles at once; the provider throttles bursts, so
-# the proxy paces the calls and retries a transient failure once.
+# the proxy paces the calls.
 _TILE_CONCURRENCY = asyncio.Semaphore(4)
+
+# Three attempts with growing, slightly randomised waits. Jitter matters because
+# a burst of tiles fails together and would otherwise retry in lockstep, hitting
+# the throttled provider with the same spike again.
+TILE_MAX_ATTEMPTS = 3
+TILE_BACKOFF_SECONDS = (0.25, 0.6)
+TILE_BACKOFF_JITTER_SECONDS = 0.15
+TILE_TIMEOUT_SECONDS = 8
+# A rejected key or a tile that does not exist will not fix itself, so retrying
+# only spends quota and delays the fallback.
+_PERMANENT_TILE_STATUSES = frozenset({401, 402, 403, 404})
 
 
 async def _fetch_tile(z: int, x: int, y: int) -> bytes:
-    last_error: httpx.HTTPError | None = None
-    for attempt in range(2):
+    last_error: Exception | None = None
+    for attempt in range(TILE_MAX_ATTEMPTS):
         try:
+            # The slot is released while a retry waits, so one flaky tile cannot
+            # hold up the rest of the view.
             async with _TILE_CONCURRENCY:
-                async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+                async with httpx.AsyncClient(timeout=TILE_TIMEOUT_SECONDS, trust_env=False) as client:
                     upstream = await client.get(
                         FLOW_TILE_URL.format(style=FLOW_TILE_STYLE, z=z, x=x, y=y),
                         params={"key": settings.tomtom_api_key, "tileSize": 256},
@@ -170,10 +189,15 @@ async def _fetch_tile(z: int, x: int, y: int) -> bytes:
                     if upstream.content:
                         return upstream.content
                     last_error = httpx.HTTPError("The provider returned an empty tile.")
+        except httpx.HTTPStatusError as exc:
+            last_error = exc
+            if exc.response.status_code in _PERMANENT_TILE_STATUSES:
+                break
         except httpx.HTTPError as exc:
             last_error = exc
-        if attempt == 0:
-            await asyncio.sleep(0.3)
+        if attempt < TILE_MAX_ATTEMPTS - 1:
+            delay = TILE_BACKOFF_SECONDS[attempt] + random.uniform(0, TILE_BACKOFF_JITTER_SECONDS)
+            await asyncio.sleep(delay)
     raise HTTPException(
         status_code=502,
         detail="The live traffic provider could not serve this map tile.",
@@ -212,7 +236,23 @@ async def traffic_tile(z: int, x: int, y: int) -> Response:
             headers={"Cache-Control": f"public, max-age={TILE_CACHE_TTL_SECONDS}"},
         )
 
-    content = await _fetch_tile(z, x, y)
+    try:
+        content = await _fetch_tile(z, x, y)
+    except HTTPException:
+        # A slightly older tile beats a hole in the overlay, and a couple of
+        # minutes extra age is within normal traffic-data latency. It is served
+        # with a short max-age and a stale marker so nothing claims it is current.
+        stored = _tile_cache.get(cache_key)
+        if stored is None or time.monotonic() - stored[0] > TILE_STALE_SERVE_SECONDS:
+            raise
+        return Response(
+            content=stored[1],
+            media_type="image/png",
+            headers={
+                "Cache-Control": f"public, max-age={TILE_STALE_MAX_AGE_SECONDS}",
+                "X-Tile-State": "stale",
+            },
+        )
     _prune_tile_cache(now)
     _tile_cache[cache_key] = (now, content)
     return Response(
