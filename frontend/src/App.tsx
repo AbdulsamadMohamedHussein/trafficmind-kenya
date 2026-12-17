@@ -12,7 +12,8 @@ const OsmRouteMap = lazy(() => import("./maps/OsmRouteMap"));
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
 type Place = { name: string; latitude: number; longitude: number };
-type RouteOption = { name?: string; distance_m: number; duration_s: number; geometry: { type: "LineString"; coordinates: [number, number][] } };
+type RouteStep = { name: string; maneuver: string; modifier?: string | null; distance_m: number };
+type RouteOption = { name?: string; distance_m: number; duration_s: number; geometry: { type: "LineString"; coordinates: [number, number][] }; steps?: RouteStep[] };
 type RouteResponse = { provider?: "google" | "osrm"; origin: Place; destination: Place; routes: RouteOption[]; source: string; traffic_note: string };
 type WeatherResponse = { current?: { temperature_2m?: number; precipitation?: number; wind_speed_10m?: number; relative_humidity_2m?: number; weather_code?: number }; source: string };
 type RouteWeatherSample = { role: string; latitude: number; longitude: number; current: { temperature_2m?: number; precipitation?: number; wind_speed_10m?: number; relative_humidity_2m?: number; weather_code?: number }; precipitation_probability?: number | null };
@@ -148,6 +149,51 @@ function weatherLabel(code?: number | null): string {
 
 function formatNumber(value?: number | null, unit = ""): string {
   return value === undefined || value === null ? "--" : `${value}${unit}`;
+}
+
+/** Distances read like road signs: metres below a kilometre, kilometres above. */
+function stepDistance(metres: number): string {
+  return metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
+}
+
+/**
+ * Turn OSRM's maneuver fields into a sentence a driver can act on. Unfamiliar
+ * maneuver types fall through to a plain "continue" rather than breaking.
+ */
+function stepInstruction(step: RouteStep): string {
+  const road = step.name ? ` onto ${step.name}` : "";
+  const modifier = step.modifier ?? "";
+  switch (step.maneuver) {
+    case "depart":
+      return step.name ? `Start on ${step.name}` : "Start your journey";
+    case "arrive":
+      return "Arrive at your destination";
+    case "turn":
+      return `Turn ${modifier}${road}`;
+    case "continue":
+      return `Continue ${modifier || "straight"}`;
+    case "merge":
+      return `Merge ${modifier}${road}`;
+    case "on ramp":
+      return `Take the ramp ${modifier}${road}`;
+    case "off ramp":
+      return `Take the exit ${modifier}${road}`;
+    case "fork":
+      return `Keep ${modifier || "straight"} at the fork`;
+    case "end of road":
+      return `At the end of the road, turn ${modifier}${road}`;
+    case "roundabout":
+    case "rotary":
+    case "roundabout turn":
+      return `Enter the roundabout${road}`;
+    case "exit roundabout":
+    case "exit rotary":
+      return `Leave the roundabout${road}`;
+    case "new name":
+      return step.name ? `Continue onto ${step.name}` : "Continue";
+    default:
+      return modifier ? `Continue ${modifier}` : "Continue";
+  }
 }
 
 /** Kenya keeps East Africa Time (UTC+3, no daylight saving) all year. */
@@ -937,6 +983,22 @@ export default function App() {
             <p>Choose a starting point and a destination, then press Analyze my journey. The route, live congestion colours, weather along the way and road forecasts will appear here.</p>
             <small>Every search gets its own link, so you can share a journey or come back to it later.</small>
           </div>}
+          {selectedRoute?.steps && selectedRoute.steps.length > 0 && (
+            <div className="directions">
+              <p className="eyebrow">TURN-BY-TURN DIRECTIONS</p>
+              <ol className="direction-list">
+                {selectedRoute.steps.map((step, index) => (
+                  <li key={`step-${index}-${step.maneuver}-${step.name}`}>
+                    <span>{stepInstruction(step)}</span>
+                    <small>{stepDistance(step.distance_m)}</small>
+                  </li>
+                ))}
+              </ol>
+              {route?.provider === "osrm" && (
+                <small>Steps come from OSRM on OpenStreetMap data. Traffic-aware Google routes do not include them.</small>
+              )}
+            </div>
+          )}
           {flowSegments.length > 0 && (
             <div className={`traffic-summary band-${worstBand}`}>
               <p className="eyebrow">LIVE TRAFFIC ON THIS ROUTE</p>

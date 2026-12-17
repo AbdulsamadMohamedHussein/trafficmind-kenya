@@ -15,6 +15,29 @@ from app.services.road_matching import match_route_segments
 
 router = APIRouter(tags=["journeys"])
 
+# Very long inter-city routes can produce hundreds of maneuvers; the panel is
+# a driver aid, not a full itinerary, so the list is capped.
+MAX_ROUTE_STEPS = 100
+
+
+def _osrm_steps(route_item: dict[str, Any], max_steps: int = MAX_ROUTE_STEPS) -> list[dict[str, Any]]:
+    """Flatten OSRM legs into the compact maneuver list the panel renders."""
+    steps: list[dict[str, Any]] = []
+    for leg in route_item.get("legs", []):
+        for step in leg.get("steps", []):
+            maneuver = step.get("maneuver") or {}
+            steps.append(
+                {
+                    "name": step.get("name") or "",
+                    "maneuver": maneuver.get("type") or "continue",
+                    "modifier": maneuver.get("modifier"),
+                    "distance_m": step.get("distance", 0.0),
+                }
+            )
+            if len(steps) >= max_steps:
+                return steps
+    return steps
+
 
 async def _osrm_routes(
     client: httpx.AsyncClient, start: dict[str, Any], destination: dict[str, Any]
@@ -25,14 +48,20 @@ async def _osrm_routes(
     )
     response = await client.get(
         route_url,
-        params={"alternatives": "true", "overview": "full", "geometries": "geojson", "steps": "false"},
+        params={"alternatives": "true", "overview": "full", "geometries": "geojson", "steps": "true"},
     )
     response.raise_for_status()
     provider_data = response.json()
     if provider_data.get("code") != "Ok":
         raise HTTPException(status_code=502, detail=provider_data.get("message", "Routing provider failed."))
     return [
-        {"name": "", "distance_m": item["distance"], "duration_s": item["duration"], "geometry": item["geometry"]}
+        {
+            "name": "",
+            "distance_m": item["distance"],
+            "duration_s": item["duration"],
+            "geometry": item["geometry"],
+            "steps": _osrm_steps(item),
+        }
         for item in provider_data.get("routes", [])
     ]
 

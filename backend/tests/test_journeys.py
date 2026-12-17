@@ -1,5 +1,7 @@
 """Tests for the journey planning endpoints."""
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -67,3 +69,73 @@ def test_live_coordinates_must_be_in_range(client):
         },
     )
     assert response.status_code == 422
+
+
+class _FakeOsrmResponse:
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict:
+        return {
+            "code": "Ok",
+            "routes": [
+                {
+                    "distance": 1200.0,
+                    "duration": 90.0,
+                    "geometry": {"type": "LineString", "coordinates": [[36.8219, -1.2921]]},
+                    "legs": [
+                        {
+                            "steps": [
+                                {"name": "Kimathi Street", "maneuver": {"type": "depart", "modifier": None}, "distance": 120.0},
+                                {"name": "A8", "maneuver": {"type": "turn", "modifier": "left"}, "distance": 900.0},
+                                {"name": "", "maneuver": {"type": "arrive", "modifier": "left"}, "distance": 0.0},
+                            ]
+                        }
+                    ],
+                }
+            ],
+        }
+
+
+class _FakeOsrmClient:
+    def __init__(self) -> None:
+        self.params: dict = {}
+
+    async def __aenter__(self) -> "_FakeOsrmClient":
+        return self
+
+    async def __aexit__(self, *exc_info) -> bool:
+        return False
+
+    async def get(self, _url: str, params: dict | None = None) -> _FakeOsrmResponse:
+        self.params = params or {}
+        return _FakeOsrmResponse()
+
+
+def test_osrm_steps_are_flattened_and_capped():
+    """The preview passes OSRM's maneuvers through as a compact step list."""
+    osrm_client = _FakeOsrmClient()
+    start = {"latitude": -1.2921, "longitude": 36.8219}
+    destination = {"latitude": -1.3, "longitude": 36.83}
+
+    routes = asyncio.run(journeys._osrm_routes(osrm_client, start, destination))
+
+    assert osrm_client.params["steps"] == "true"
+    steps = routes[0]["steps"]
+    assert [step["maneuver"] for step in steps] == ["depart", "turn", "arrive"]
+    assert steps[1]["name"] == "A8"
+    assert steps[1]["modifier"] == "left"
+    assert steps[1]["distance_m"] == 900.0
+
+
+def test_osrm_steps_are_capped_for_long_routes():
+    long_leg = {
+        "steps": [
+            {"name": f"Road {index}", "maneuver": {"type": "continue", "modifier": None}, "distance": 10.0}
+            for index in range(journeys.MAX_ROUTE_STEPS + 20)
+        ]
+    }
+
+    steps = journeys._osrm_steps({"legs": [long_leg]})
+
+    assert len(steps) == journeys.MAX_ROUTE_STEPS
