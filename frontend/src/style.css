@@ -21,6 +21,11 @@ h2 { font-size: 20px; margin-bottom: 10px; }
 .recent-list button:hover { border-color: #2c7a92; color: #b7efe0; }
 .recent-list .recent-clear { background: none; border-style: dashed; color: #7f9daa; }
 .recent-journeys small { color: #6a8ea0; font-size: 10px; }
+.departure-advisor { display: grid; gap: 5px; padding: 14px 16px; margin: 14px 0; border-radius: 12px; background: linear-gradient(120deg, #122a35, #0e2230); border: 1px solid #1d394c; border-left: 3px solid #6a8ea0; }
+.departure-advisor.advisor-leave-now { border-left-color: #ef4444; }
+.departure-advisor.advisor-wait { border-left-color: #22c55e; }
+.departure-advisor strong { font-size: 15px; color: #eff8fa; line-height: 1.45; }
+.departure-advisor small { color: #9db9c4; font-size: 10.5px; line-height: 1.55; }
 .journey-cost { display: grid; gap: 5px; padding: 14px 16px; margin: 14px 0; border-radius: 12px; background: #0c2230; border: 1px solid #1d394c; }
 .journey-cost strong { font-size: 22px; color: #f4c86a; }
 .journey-cost small { color: #9db9c4; font-size: 10.5px; line-height: 1.5; }

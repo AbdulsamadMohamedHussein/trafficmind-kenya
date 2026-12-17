@@ -684,6 +684,38 @@ export default function App() {
     bandCounts.heavy > 0 ? `Heavy traffic on ${bandCounts.heavy} of ${flowSegments.length} roads`
       : bandCounts.moderate > 0 ? `Traffic is building on ${bandCounts.moderate} of ${flowSegments.length} roads`
         : `All ${flowSegments.length} measured roads are flowing`;
+
+  /**
+   * Departure advice: compare the roads' live average speed with the model's
+   * short-horizon forecast, and surface the horizon with the largest expected
+   * change. Only the benchmark demo model feeds this, so the card says so.
+   */
+  const DEPARTURE_SIGNIFICANT_KMH = 3;
+  const departureAdvice = (() => {
+    if (flowSegments.length === 0 || !segmentPredictions || segmentPredictions.segments.length === 0) return null;
+    const nowAvg = flowSegments.reduce((sum, segment) => sum + segment.current_speed_kmh, 0) / flowSegments.length;
+    const horizonTotals = new Map<number, { total: number; count: number }>();
+    for (const segment of segmentPredictions.segments) {
+      for (const prediction of segment.predictions) {
+        const bucket = horizonTotals.get(prediction.horizon_minutes) ?? { total: 0, count: 0 };
+        bucket.total += prediction.predicted_speed_kmh;
+        bucket.count += 1;
+        horizonTotals.set(prediction.horizon_minutes, bucket);
+      }
+    }
+    let best: { horizon: number; avg: number; delta: number } | null = null;
+    for (const [horizon, bucket] of horizonTotals) {
+      if (bucket.count === 0) continue;
+      const delta = bucket.total / bucket.count - nowAvg;
+      if (!best || Math.abs(delta) > Math.abs(best.delta)) best = { horizon, avg: bucket.total / bucket.count, delta };
+    }
+    if (!best) return null;
+    const roundedDelta = Math.round(best.delta);
+    const direction =
+      roundedDelta <= -DEPARTURE_SIGNIFICANT_KMH ? "leave-now"
+        : roundedDelta >= DEPARTURE_SIGNIFICANT_KMH ? "wait" : "flat";
+    return { ...best, roundedDelta, direction, nowAvg };
+  })();
   const flowUpdatedAt = liveFlow
     ? new Intl.DateTimeFormat("en-GB", {
         timeZone: EAST_AFRICA_TIME_ZONE,
@@ -940,6 +972,24 @@ export default function App() {
                   </small>
                 </>
               )}
+            </div>
+          )}
+          {departureAdvice && (
+            <div className={`departure-advisor advisor-${departureAdvice.direction}`}>
+              <p className="eyebrow">DEPARTURE ADVISOR <span className="demo-tag">BENCHMARK DEMO</span></p>
+              <strong>
+                {departureAdvice.direction === "leave-now" &&
+                  `Leave now — model expects your roads ~${Math.abs(departureAdvice.roundedDelta)} km/h slower within ${departureAdvice.horizon} min`}
+                {departureAdvice.direction === "wait" &&
+                  `Leaving in ~${departureAdvice.horizon} min may help — expect ~${departureAdvice.roundedDelta} km/h faster`}
+                {departureAdvice.direction === "flat" &&
+                  `No meaningful change expected within ${departureAdvice.horizon} min`}
+              </strong>
+              <small>
+                Measured now: {Math.round(departureAdvice.nowAvg)} km/h average across your roads; the model
+                forecasts {Math.round(departureAdvice.avg)} km/h at +{departureAdvice.horizon} min. Benchmark demo
+                model trained outside Kenya — a signal to weigh, not a promise.
+              </small>
             </div>
           )}
           {routeWeather ? (
