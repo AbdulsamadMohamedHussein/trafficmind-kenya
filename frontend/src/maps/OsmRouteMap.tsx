@@ -39,7 +39,7 @@ const ROUTE_INNER_WIDTH = 7;
 const ALT_INNER_COLOUR = "#bfb8f5";
 
 /** Key-free vector basemap (OpenStreetMap data via OpenFreeMap). */
-const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const DEFAULT_BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 
 type Props = {
   origin: MapPoint | null;
@@ -56,6 +56,8 @@ type Props = {
   apiBaseUrl: string;
   /** Whether live traffic is available at all, so the network overlay may load. */
   trafficOverlay: boolean;
+  /** The basemap style to draw; the parent remounts the map when it changes. */
+  styleUrl?: string;
 };
 
 const NAIROBI_CENTER: [number, number] = [36.8219, -1.2921];
@@ -125,7 +127,7 @@ const delayOnlyOpacity: ExpressionSpecification = [
 ];
 
 /** Interactive vector map styled like a modern navigation app — no API key required. */
-export default function OsmRouteMap({ origin, destination, routeCoordinates, alternativeRoutes, currentPosition, segmentColours, apiBaseUrl, trafficOverlay }: Props) {
+export default function OsmRouteMap({ origin, destination, routeCoordinates, alternativeRoutes, currentPosition, segmentColours, apiBaseUrl, trafficOverlay, styleUrl = DEFAULT_BASEMAP_STYLE_URL }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const originMarkerRef = useRef<MapLibreMarker | null>(null);
@@ -137,7 +139,7 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
 
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: BASEMAP_STYLE_URL,
+      style: styleUrl,
       center: NAIROBI_CENTER,
       zoom: 11,
       dragRotate: false,

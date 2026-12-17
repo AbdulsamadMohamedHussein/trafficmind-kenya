@@ -224,6 +224,44 @@ function readJourneyFromUrl(): JourneyValues | null {
   return origin && destination ? { origin, destination } : null;
 }
 
+/** Recent journeys live only in this browser, so nothing personal leaves the device. */
+const RECENT_JOURNEYS_KEY = "trafficmind.recentJourneys";
+const RECENT_JOURNEYS_MAX = 6;
+
+function readRecentJourneys(): JourneyValues[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(RECENT_JOURNEYS_KEY) ?? "[]") as JourneyValues[];
+    return Array.isArray(parsed)
+      ? parsed.filter((item) => item?.origin && item?.destination).slice(0, RECENT_JOURNEYS_MAX)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Newest first, duplicates collapsed; storage failure just means no history. */
+function saveRecentJourney(journey: JourneyValues): JourneyValues[] {
+  const next = [
+    journey,
+    ...readRecentJourneys().filter(
+      (item) => item.origin !== journey.origin || item.destination !== journey.destination
+    )
+  ].slice(0, RECENT_JOURNEYS_MAX);
+  try {
+    window.localStorage.setItem(RECENT_JOURNEYS_KEY, JSON.stringify(next));
+  } catch {
+    // Private browsing or a full quota: the session still works without history.
+  }
+  return next;
+}
+
+/**
+ * Fuel cost is a transparent static estimate, not live pricing: Kenya pump
+ * prices move often, so the assumptions are stated next to the number.
+ */
+const FUEL_LITRES_PER_100KM = 8;
+const FUEL_PRICE_KES_PER_LITRE = 190;
+
 export default function App() {
   const initialJourney = useRef(readJourneyFromUrl());
   const [origin, setOrigin] = useState(initialJourney.current?.origin ?? "Jomo Kenyatta International Airport, Nairobi");
@@ -237,6 +275,12 @@ export default function App() {
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [recentJourneys, setRecentJourneys] = useState<JourneyValues[]>(readRecentJourneys);
+  /** Which of the key-free basemap styles the map is drawn with. */
+  const [mapStyle, setMapStyle] = useState<"liberty" | "bright" | "positron">(() => {
+    const saved = window.localStorage.getItem("trafficmind.mapStyle");
+    return saved === "bright" || saved === "positron" ? saved : "liberty";
+  });
   // Only used on phones, where the results panel is split into three screens.
   const [resultsTab, setResultsTab] = useState<"overview" | "roads" | "forecast">("overview");
   const resultsRef = useRef<HTMLElement | null>(null);
@@ -489,6 +533,7 @@ export default function App() {
           url.searchParams.set("to", journeyDestination);
           window.history.pushState({ from: journeyOrigin, to: journeyDestination }, "", url);
         }
+        setRecentJourneys(saveRecentJourney({ origin: journeyOrigin, destination: journeyDestination }));
       }
       setSelectedRouteIndex(0);
       await loadJourneyDetails(data, 0);
@@ -513,6 +558,51 @@ export default function App() {
       window.setTimeout(() => setLinkCopied(false), 2500);
     } catch {
       setLinkCopied(false);
+    }
+  }
+
+  /**
+   * Hand the journey to the phone's share sheet when one exists (WhatsApp,
+   * SMS, email...), otherwise fall back to copying the link.
+   */
+  async function shareJourney() {
+    if ("share" in navigator) {
+      try {
+        await navigator.share({
+          title: "TrafficMind journey",
+          text: `${origin} → ${destination}`,
+          url: window.location.href
+        });
+        return;
+      } catch {
+        // A cancelled share sheet is not an error; the link is still in the bar.
+        return;
+      }
+    }
+    await copyJourneyLink();
+  }
+
+  /** Re-run a saved journey straight from its chip. */
+  async function runRecentJourney(journey: JourneyValues) {
+    setOrigin(journey.origin);
+    setDestination(journey.destination);
+    await runRouteSearch(undefined, journey);
+    if (window.matchMedia("(max-width: 700px)").matches) {
+      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function clearRecentJourneys() {
+    window.localStorage.removeItem(RECENT_JOURNEYS_KEY);
+    setRecentJourneys([]);
+  }
+
+  function changeMapStyle(style: "liberty" | "bright" | "positron") {
+    setMapStyle(style);
+    try {
+      window.localStorage.setItem("trafficmind.mapStyle", style);
+    } catch {
+      // The toggle still works this session without persisted preference.
     }
   }
 
@@ -629,14 +719,32 @@ export default function App() {
             />
             <button type="submit" disabled={busy}>{busy ? "Analyzing journey..." : "Analyze my journey"}</button>
           </form>
+          {recentJourneys.length > 0 && (
+            <div className="recent-journeys">
+              <p className="eyebrow">RECENT JOURNEYS</p>
+              <div className="recent-list">
+                {recentJourneys.map((journey) => (
+                  <button
+                    type="button"
+                    key={`${journey.origin}-${journey.destination}`}
+                    onClick={() => void runRecentJourney(journey)}
+                  >
+                    {journey.origin} → {journey.destination}
+                  </button>
+                ))}
+                <button type="button" className="recent-clear" onClick={clearRecentJourneys}>Clear</button>
+              </div>
+              <small>Kept in this browser only — nothing is uploaded.</small>
+            </div>
+          )}
           {error && <div className="error-message">{error}</div>}
           <div className="live-position">
             <button type="button" className="secondary" onClick={toggleTracking}>
               {tracking ? "Stop live position" : "Track my live position"}
             </button>
             {route && (
-              <button type="button" className="secondary" onClick={() => void copyJourneyLink()}>
-                {linkCopied ? "Link copied" : "Copy journey link"}
+              <button type="button" className="secondary" onClick={() => void shareJourney()}>
+                {linkCopied ? "Link copied" : "share" in navigator ? "Share journey" : "Copy journey link"}
               </button>
             )}
             {currentPosition && (
@@ -686,9 +794,26 @@ export default function App() {
           </div>
         </section>
         <section className="panel map-panel">
-          <div className="map-heading"><div><p className="eyebrow">KENYA ROAD NETWORK</p><h2>OpenStreetMap route view</h2></div><span className="map-tag">NAIROBI PILOT</span></div>
+          <div className="map-heading">
+            <div><p className="eyebrow">KENYA ROAD NETWORK</p><h2>OpenStreetMap route view</h2></div>
+            <div className="map-style-switch" role="group" aria-label="Basemap style">
+              {(["liberty", "bright", "positron"] as const).map((style) => (
+                <button
+                  type="button"
+                  key={style}
+                  aria-pressed={mapStyle === style}
+                  className={mapStyle === style ? "active" : ""}
+                  onClick={() => changeMapStyle(style)}
+                >
+                  {style === "liberty" ? "Standard" : style === "bright" ? "Bright" : "Minimal"}
+                </button>
+              ))}
+            </div>
+            <span className="map-tag">NAIROBI PILOT</span>
+          </div>
           <Suspense fallback={<div className="map-frame" aria-hidden="true" />}>
             <OsmRouteMap
+              key={mapStyle}
               origin={route?.origin ?? null}
               destination={route?.destination ?? null}
               routeCoordinates={selectedRoute?.geometry.coordinates ?? null}
@@ -697,6 +822,7 @@ export default function App() {
               segmentColours={segmentColours}
               apiBaseUrl={API_BASE}
               trafficOverlay={Boolean(liveFlow)}
+              styleUrl={`https://tiles.openfreemap.org/styles/${mapStyle}`}
             />
           </Suspense>
           <p className="map-disclaimer">Map: OpenStreetMap data rendered by OpenFreeMap; the traffic shading is TomTom's live layer, served through this app so the key stays on the server. Without a TomTom key the route stays uncoloured instead of showing guessed congestion.</p>
@@ -795,6 +921,25 @@ export default function App() {
                   ? ` · measured on ${flowSegments.length} of ${routeSegments.segments.length} matched roads`
                   : ""}
               </small>
+            </div>
+          )}
+          {(selectedRoute || flowSegments.length > 0) && (
+            <div className="journey-cost" hidden={!selectedRoute}>
+              {selectedRoute && (
+                <>
+                  <p className="eyebrow">FUEL COST ESTIMATE</p>
+                  <strong>
+                    KES{" "}
+                    {Math.round(
+                      (selectedRoute.distance_m / 1000) * (FUEL_LITRES_PER_100KM / 100) * FUEL_PRICE_KES_PER_LITRE
+                    ).toLocaleString("en-KE")}
+                  </strong>
+                  <small>
+                    For {(selectedRoute.distance_m / 1000).toFixed(1)} km, assuming {FUEL_LITRES_PER_100KM} L/100 km
+                    and KES {FUEL_PRICE_KES_PER_LITRE}/L. A fixed planning assumption, not live pump prices.
+                  </small>
+                </>
+              )}
             </div>
           )}
           {routeWeather ? (
