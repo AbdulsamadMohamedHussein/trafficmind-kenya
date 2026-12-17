@@ -52,6 +52,10 @@ type Props = {
   currentPosition: { latitude: number; longitude: number } | null;
   /** Road pieces coloured by observed live traffic; empty when unavailable. */
   segmentColours: SegmentColour[];
+  /** Base URL of the TrafficMind API, used for the proxied traffic tiles. */
+  apiBaseUrl: string;
+  /** Whether live traffic is available at all, so the network overlay may load. */
+  trafficOverlay: boolean;
 };
 
 const NAIROBI_CENTER: [number, number] = [36.8219, -1.2921];
@@ -121,7 +125,7 @@ const delayOnlyOpacity: ExpressionSpecification = [
 ];
 
 /** Interactive vector map styled like a modern navigation app — no API key required. */
-export default function OsmRouteMap({ origin, destination, routeCoordinates, alternativeRoutes, currentPosition, segmentColours }: Props) {
+export default function OsmRouteMap({ origin, destination, routeCoordinates, alternativeRoutes, currentPosition, segmentColours, apiBaseUrl, trafficOverlay }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const originMarkerRef = useRef<MapLibreMarker | null>(null);
@@ -257,6 +261,50 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
     }
   }, [routeCoordinates, alternativeRoutes, origin, destination, segmentColours]);
 
+  // Whole-network traffic comes from TomTom raster tiles served by our own API,
+  // so the key stays server-side and a pan costs one tile per request instead
+  // of one request per road. It sits under the route ribbon.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const apply = () => {
+      const hasLayer = Boolean(map.getLayer("traffic-tiles"));
+      if (trafficOverlay && !map.getSource("traffic-tiles")) {
+        map.addSource("traffic-tiles", {
+          type: "raster",
+          tiles: [`${apiBaseUrl}/api/v1/traffic/tiles/{z}/{x}/{y}.png`],
+          tileSize: 256,
+          maxzoom: 18,
+          attribution: "Traffic &copy; TomTom"
+        });
+        map.addLayer(
+          {
+            id: "traffic-tiles",
+            type: "raster",
+            source: "traffic-tiles",
+            paint: { "raster-opacity": 0.85 }
+          },
+          map.getLayer("alt-casing") ? "alt-casing" : undefined
+        );
+        // Re-assert the drawing order: the overlay must never end up above the
+        // route, whichever layer happened to exist when it was inserted.
+        for (const id of ["alt-casing", "alt-line", "route-casing", "route-line", "traffic"]) {
+          if (map.getLayer(id)) map.moveLayer(id);
+        }
+      } else if (!trafficOverlay && hasLayer) {
+        map.removeLayer("traffic-tiles");
+        if (map.getSource("traffic-tiles")) map.removeSource("traffic-tiles");
+      }
+    };
+
+    if (map.isStyleLoaded()) apply();
+    else {
+      map.once("load", apply);
+      map.once("idle", apply);
+    }
+  }, [trafficOverlay, apiBaseUrl]);
+
   // Markers are updated separately from the geometry, so moving one does not
   // redraw the route or re-fit the view.
   useEffect(() => {
@@ -319,7 +367,7 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
           aria-label="Route map of the selected journey, with live traffic colours where readings exist"
         />
       </div>
-      {segmentColours.length > 0 && (
+      {(segmentColours.length > 0 || trafficOverlay) && (
         <div className="flow-legend">
           <p className="eyebrow">LIVE CONGESTION</p>
           <div className="flow-legend-items">
@@ -332,11 +380,18 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
               {CONGESTION_STYLE.moderate.label}
             </span>
             <span className="flow-legend-item">
+              <span className="flow-swatch" style={{ background: CONGESTION_STYLE.free_flow.colour }} />
+              Flowing
+            </span>
+            <span className="flow-legend-item">
               <span className="flow-swatch" style={{ background: ROUTE_INNER_COLOUR }} />
-              No delay reported
+              Your route
             </span>
           </div>
-          <small>Red and amber are live TomTom flow readings. The indigo route means no delay was measured — it is not a TrafficMind prediction.</small>
+          <small>
+            Shaded roads are TomTom's live traffic layer for every mapped road here. The indigo
+            ribbon is your route; red or amber on it marks a measured delay, never a prediction.
+          </small>
         </div>
       )}
     </>

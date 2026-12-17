@@ -6,6 +6,7 @@ touches the network or the real road_segments table.
 
 from __future__ import annotations
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -197,3 +198,95 @@ def test_status_does_not_claim_a_provider_without_a_key(monkeypatch: pytest.Monk
     assert body["connected"] is False
     assert body["provider"] is None
     assert "TOMTOM_API_KEY" in body["message"]
+
+
+# --- whole-network traffic tiles -------------------------------------------
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\nfake-traffic-tile"
+
+
+@pytest.fixture(autouse=True)
+def _clear_tile_cache():
+    traffic._tile_cache.clear()
+    yield
+    traffic._tile_cache.clear()
+
+
+def _install_fake_tile_client(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    content: bytes = PNG_BYTES,
+    error: Exception | None = None,
+) -> dict:
+    captured: dict = {"urls": [], "params": []}
+
+    class FakeResponse:
+        def __init__(self) -> None:
+            self.content = content
+
+        def raise_for_status(self) -> None:
+            return None
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            captured["client_kwargs"] = kwargs
+
+        async def __aenter__(self) -> "FakeClient":
+            return self
+
+        async def __aexit__(self, *exc_info) -> bool:
+            return False
+
+        async def get(self, url: str, params: dict | None = None) -> FakeResponse:
+            captured["urls"].append(url)
+            captured["params"].append(params or {})
+            if error is not None:
+                raise error
+            return FakeResponse()
+
+    monkeypatch.setattr(traffic.httpx, "AsyncClient", FakeClient)
+    return captured
+
+
+def test_traffic_tile_needs_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "tomtom_api_key", "")
+
+    response = client.get("/api/v1/traffic/tiles/12/2415/2268.png")
+
+    assert response.status_code == 503
+    assert "TOMTOM_API_KEY" in response.json()["detail"]
+
+
+def test_traffic_tile_is_proxied_and_reused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
+    captured = _install_fake_tile_client(monkeypatch)
+
+    first = client.get("/api/v1/traffic/tiles/12/2415/2268.png")
+    second = client.get("/api/v1/traffic/tiles/12/2415/2268.png")
+
+    assert first.status_code == 200
+    assert first.headers["content-type"] == "image/png"
+    assert first.content == PNG_BYTES
+    assert second.content == PNG_BYTES
+    # The second request is served from the cache, so the provider is asked once.
+    assert len(captured["urls"]) == 1
+    assert "/tile/flow/relative0/12/2415/2268.png" in captured["urls"][0]
+    assert captured["params"][0]["key"] == "test-key"
+    assert captured["client_kwargs"]["trust_env"] is False
+
+
+def test_traffic_tile_rejects_impossible_coordinates(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
+
+    assert client.get("/api/v1/traffic/tiles/19/1/1.png").status_code == 422
+    assert client.get("/api/v1/traffic/tiles/4/99/1.png").status_code == 422
+
+
+def test_traffic_tile_reports_a_provider_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "tomtom_api_key", "test-key")
+    _install_fake_tile_client(monkeypatch, error=httpx.HTTPError("provider down"))
+
+    response = client.get("/api/v1/traffic/tiles/12/2415/2268.png")
+
+    assert response.status_code == 502
+    assert "could not serve" in response.json()["detail"]

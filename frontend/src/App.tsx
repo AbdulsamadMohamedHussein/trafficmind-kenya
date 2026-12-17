@@ -689,8 +689,10 @@ export default function App() {
             alternativeRoutes={routeAlternatives}
             currentPosition={currentPosition}
             segmentColours={segmentColours}
+            apiBaseUrl={API_BASE}
+            trafficOverlay={Boolean(liveFlow)}
           />
-          <p className="map-disclaimer">Map: OpenStreetMap data rendered by OpenFreeMap. Road colours appear only when a TomTom live traffic key is configured; otherwise the route stays uncoloured instead of showing guessed congestion.</p>
+          <p className="map-disclaimer">Map: OpenStreetMap data rendered by OpenFreeMap; the traffic shading is TomTom's live layer, served through this app so the key stays on the server. Without a TomTom key the route stays uncoloured instead of showing guessed congestion.</p>
         </section>
         <section className="panel results-panel" ref={resultsRef} data-tab={resultsTab}>
           <p className="eyebrow">JOURNEY INTELLIGENCE</p>

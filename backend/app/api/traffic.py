@@ -7,20 +7,37 @@ provider key the endpoint answers 503 so the map can stay honestly uncoloured.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.database import get_db
 from app.services.tomtom import TomTomFlowError, fetch_segment_flow, tomtom_configured
 
 router = APIRouter(tags=["traffic"])
 
 MAX_SEGMENTS = 15
+
+# Whole-network traffic is served as TomTom raster tiles: one request covers
+# every road in a tile, where the point API costs one request per road.
+FLOW_TILE_URL = "https://api.tomtom.com/traffic/map/4/tile/flow/{style}/{z}/{x}/{y}.png"
+# The relative0 style colours every mapped road by how it compares with its own
+# free-flow speed, so the layer reads as a traffic map even when nothing is slow.
+FLOW_TILE_STYLE = "relative0"
+FLOW_TILE_MAX_ZOOM = 18
+
+# Provider tiles change slowly, so a short in-process cache keeps repeat pans and
+# reloads from spending the daily request quota.
+TILE_CACHE_TTL_SECONDS = 120
+MAX_CACHED_TILES = 400
+_tile_cache: dict[tuple[int, int, int], tuple[float, bytes]] = {}
 
 # TomTom snaps to the road nearest the point it is given, so the lookup point is
 # pushed back onto the segment itself; a centroid can fall off a curved road.
@@ -122,3 +139,84 @@ async def traffic_flow(segment_ids: str, session: Session = Depends(get_db)) -> 
         ),
         "segments": segments,
     }
+
+
+def _prune_tile_cache(now: float) -> None:
+    """Drop stale tiles, and the oldest ones if the cache has grown too large."""
+    expired = [key for key, (stored_at, _) in _tile_cache.items() if now - stored_at >= TILE_CACHE_TTL_SECONDS]
+    for key in expired:
+        _tile_cache.pop(key, None)
+    while len(_tile_cache) >= MAX_CACHED_TILES:
+        oldest = min(_tile_cache, key=lambda key: _tile_cache[key][0])
+        _tile_cache.pop(oldest, None)
+
+
+# A map view asks for a dozen tiles at once; the provider throttles bursts, so
+# the proxy paces the calls and retries a transient failure once.
+_TILE_CONCURRENCY = asyncio.Semaphore(4)
+
+
+async def _fetch_tile(z: int, x: int, y: int) -> bytes:
+    last_error: httpx.HTTPError | None = None
+    for attempt in range(2):
+        try:
+            async with _TILE_CONCURRENCY:
+                async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+                    upstream = await client.get(
+                        FLOW_TILE_URL.format(style=FLOW_TILE_STYLE, z=z, x=x, y=y),
+                        params={"key": settings.tomtom_api_key, "tileSize": 256},
+                    )
+                    upstream.raise_for_status()
+                    if upstream.content:
+                        return upstream.content
+                    last_error = httpx.HTTPError("The provider returned an empty tile.")
+        except httpx.HTTPError as exc:
+            last_error = exc
+        if attempt == 0:
+            await asyncio.sleep(0.3)
+    raise HTTPException(
+        status_code=502,
+        detail="The live traffic provider could not serve this map tile.",
+    ) from last_error
+
+
+@router.get("/traffic/tiles/{z}/{x}/{y}.png")
+async def traffic_tile(z: int, x: int, y: int) -> Response:
+    """Proxy TomTom's traffic flow tiles so the API key never reaches the browser.
+
+    One tile colours every road inside it, so the map can show congestion beyond
+    the few segments matched to a route without spending one request per road.
+    """
+    if not tomtom_configured():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "The traffic overlay needs a TomTom API key. TOMTOM_API_KEY is not "
+                "configured, so the map stays uncoloured rather than showing "
+                "congestion that was not observed."
+            ),
+        )
+    if not 0 <= z <= FLOW_TILE_MAX_ZOOM:
+        raise HTTPException(status_code=422, detail=f"Zoom must be between 0 and {FLOW_TILE_MAX_ZOOM}.")
+    limit = (1 << z) - 1
+    if not (0 <= x <= limit and 0 <= y <= limit):
+        raise HTTPException(status_code=422, detail="Tile coordinates are outside this zoom level.")
+
+    cache_key = (z, x, y)
+    now = time.monotonic()
+    cached = _tile_cache.get(cache_key)
+    if cached and now - cached[0] < TILE_CACHE_TTL_SECONDS:
+        return Response(
+            content=cached[1],
+            media_type="image/png",
+            headers={"Cache-Control": f"public, max-age={TILE_CACHE_TTL_SECONDS}"},
+        )
+
+    content = await _fetch_tile(z, x, y)
+    _prune_tile_cache(now)
+    _tile_cache[cache_key] = (now, content)
+    return Response(
+        content=content,
+        media_type="image/png",
+        headers={"Cache-Control": f"public, max-age={TILE_CACHE_TTL_SECONDS}"},
+    )
