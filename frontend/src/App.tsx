@@ -261,17 +261,22 @@ function SkeletonMetrics() {
 }
 
 /** Journey values carried in the URL, so a trip can be shared or reloaded. */
-type JourneyValues = { origin: string; destination: string };
+type JourneyValues = { origin: string; destination: string; stops?: string[] };
 
 function readJourneyFromUrl(): JourneyValues | null {
   const params = new URLSearchParams(window.location.search);
   const origin = params.get("from")?.trim() ?? "";
   const destination = params.get("to")?.trim() ?? "";
-  return origin && destination ? { origin, destination } : null;
+  // Each stop is its own `via` parameter, so a place name containing commas or
+  // an ampersand survives the round trip through the link.
+  const stops = params.getAll("via").map((stop) => stop.trim()).filter(Boolean);
+  return origin && destination ? { origin, destination, stops } : null;
 }
 
 /** Recent journeys live only in this browser, so nothing personal leaves the device. */
 const RECENT_JOURNEYS_KEY = "trafficmind.recentJourneys";
+/** Matches the backend's cap, so the form cannot build a request it would reject. */
+const MAX_STOPS = 3;
 const RECENT_JOURNEYS_MAX = 6;
 
 function readRecentJourneys(): JourneyValues[] {
@@ -290,7 +295,10 @@ function saveRecentJourney(journey: JourneyValues): JourneyValues[] {
   const next = [
     journey,
     ...readRecentJourneys().filter(
-      (item) => item.origin !== journey.origin || item.destination !== journey.destination
+      (item) =>
+        item.origin !== journey.origin ||
+        item.destination !== journey.destination ||
+        (item.stops ?? []).join("|") !== (journey.stops ?? []).join("|")
     )
   ].slice(0, RECENT_JOURNEYS_MAX);
   try {
@@ -312,6 +320,9 @@ export default function App() {
   const initialJourney = useRef(readJourneyFromUrl());
   const [origin, setOrigin] = useState(initialJourney.current?.origin ?? "Jomo Kenyatta International Airport, Nairobi");
   const [destination, setDestination] = useState(initialJourney.current?.destination ?? "Westlands, Nairobi");
+  // Stops sit between origin and destination; a journey with none behaves
+  // exactly as before.
+  const [stops, setStops] = useState<string[]>(initialJourney.current?.stops ?? []);
   const [route, setRoute] = useState<RouteResponse | null>(null);
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [routeWeather, setRouteWeather] = useState<RouteWeatherResponse | null>(null);
@@ -541,6 +552,8 @@ export default function App() {
     // otherwise the search uses what is typed in the form.
     const journeyOrigin = values?.origin ?? origin;
     const journeyDestination = values?.destination ?? destination;
+    // Blank stop rows are ignored, so a half-filled row never becomes a request.
+    const journeyStops = (values?.stops ?? stops).map((stop) => stop.trim()).filter(Boolean);
     setBusy(true);
     setError("");
     setRoute(null);
@@ -563,6 +576,7 @@ export default function App() {
         body: JSON.stringify({
           origin: journeyOrigin,
           destination: journeyDestination,
+          ...(journeyStops.length > 0 ? { waypoints: journeyStops } : {}),
           ...(originCoordinates ? { origin_coordinates: originCoordinates } : {})
         })
       });
@@ -573,13 +587,18 @@ export default function App() {
       // walks between real searches instead of failed ones.
       if (updateHistory) {
         const current = readJourneyFromUrl();
-        if (!current || current.origin !== journeyOrigin || current.destination !== journeyDestination) {
+        const sameStops = (current?.stops ?? []).join("|") === journeyStops.join("|");
+        if (!current || current.origin !== journeyOrigin || current.destination !== journeyDestination || !sameStops) {
           const url = new URL(window.location.href);
           url.searchParams.set("from", journeyOrigin);
           url.searchParams.set("to", journeyDestination);
+          url.searchParams.delete("via");
+          for (const stop of journeyStops) url.searchParams.append("via", stop);
           window.history.pushState({ from: journeyOrigin, to: journeyDestination }, "", url);
         }
-        setRecentJourneys(saveRecentJourney({ origin: journeyOrigin, destination: journeyDestination }));
+        setRecentJourneys(
+          saveRecentJourney({ origin: journeyOrigin, destination: journeyDestination, stops: journeyStops })
+        );
       }
       setSelectedRouteIndex(0);
       await loadJourneyDetails(data, 0);
@@ -588,6 +607,18 @@ export default function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function addStop() {
+    setStops((current) => (current.length >= MAX_STOPS ? current : [...current, ""]));
+  }
+
+  function updateStop(index: number, value: string) {
+    setStops((current) => current.map((stop, position) => (position === index ? value : stop)));
+  }
+
+  function removeStop(index: number) {
+    setStops((current) => current.filter((_, position) => position !== index));
   }
 
   async function selectRoute(index: number) {
@@ -632,6 +663,7 @@ export default function App() {
   async function runRecentJourney(journey: JourneyValues) {
     setOrigin(journey.origin);
     setDestination(journey.destination);
+    setStops(journey.stops ?? []);
     await runRouteSearch(undefined, journey);
     if (window.matchMedia("(max-width: 700px)").matches) {
       resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -789,6 +821,30 @@ export default function App() {
               placeholder="Nairobi CBD"
               onChange={setOrigin}
             />
+            {stops.map((stop, index) => (
+              <div className="stop-row" key={index}>
+                <PlaceAutocomplete
+                  label={`Stop ${index + 1}`}
+                  value={stop}
+                  placeholder="e.g. Kencom, Nairobi"
+                  onChange={(value) => updateStop(index, value)}
+                  required={false}
+                />
+                <button
+                  type="button"
+                  className="stop-remove"
+                  onClick={() => removeStop(index)}
+                  aria-label={`Remove stop ${index + 1}`}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            {stops.length < MAX_STOPS && (
+              <button type="button" className="add-stop" onClick={addStop}>
+                + Add a stop
+              </button>
+            )}
             <PlaceAutocomplete
               label="Destination"
               value={destination}
@@ -804,10 +860,13 @@ export default function App() {
                 {recentJourneys.map((journey) => (
                   <button
                     type="button"
-                    key={`${journey.origin}-${journey.destination}`}
+                    // The same endpoints can appear twice with different stops,
+                    // so the stops are part of what makes a chip unique.
+                    key={`${journey.origin}-${journey.destination}-${(journey.stops ?? []).join("|")}`}
                     onClick={() => void runRecentJourney(journey)}
                   >
                     {journey.origin} → {journey.destination}
+                    {journey.stops && journey.stops.length > 0 ? ` via ${journey.stops.join(", ")}` : ""}
                   </button>
                 ))}
                 <button type="button" className="recent-clear" onClick={clearRecentJourneys}>Clear</button>

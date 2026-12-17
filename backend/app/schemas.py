@@ -13,6 +13,14 @@ class Coordinate(BaseModel):
 class RouteRequest(BaseModel):
     origin: str = Field(min_length=2, max_length=160)
     destination: str = Field(min_length=2, max_length=160)
+    waypoints: list[str] = Field(
+        default_factory=list,
+        max_length=3,
+        description=(
+            "Optional stops between origin and destination, in driving order. "
+            "Capped at three so the geocoder is never asked for an unbounded list."
+        ),
+    )
     departure_time: str | None = Field(
         default=None,
         max_length=40,

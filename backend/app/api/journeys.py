@@ -40,12 +40,11 @@ def _osrm_steps(route_item: dict[str, Any], max_steps: int = MAX_ROUTE_STEPS) ->
 
 
 async def _osrm_routes(
-    client: httpx.AsyncClient, start: dict[str, Any], destination: dict[str, Any]
+    client: httpx.AsyncClient, points: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    route_url = (
-        "https://router.project-osrm.org/route/v1/driving/"
-        f"{start['longitude']},{start['latitude']};{destination['longitude']},{destination['latitude']}"
-    )
+    """Route through every point in order; the first is the start, the last the end."""
+    coordinates = ";".join(f"{point['longitude']},{point['latitude']}" for point in points)
+    route_url = f"https://router.project-osrm.org/route/v1/driving/{coordinates}"
     response = await client.get(
         route_url,
         params={"alternatives": "true", "overview": "full", "geometries": "geojson", "steps": "true"},
@@ -82,6 +81,12 @@ async def preview_route(request: RouteRequest) -> dict[str, Any]:
                 start = await geocode(client, request.origin)
                 # Nominatim asks for at most one request per second.
                 await asyncio.sleep(1.1)
+            # Stops are geocoded in the order the driver entered them, so the
+            # route visits them in sequence. Each one is spaced for Nominatim.
+            stops: list[dict[str, Any]] = []
+            for waypoint in request.waypoints:
+                stops.append(await geocode(client, waypoint))
+                await asyncio.sleep(1.1)
             end = await geocode(client, request.destination)
             if google_routes_configured():
                 routes = await compute_traffic_aware_routes(client, start, end, request.departure_time)
@@ -89,7 +94,7 @@ async def preview_route(request: RouteRequest) -> dict[str, Any]:
                 source = "Google Routes API with traffic-aware routing"
                 traffic_note = "Durations are Google traffic-aware estimates for the requested departure time. They are provider estimates, not TrafficMind model predictions."
             else:
-                routes = await _osrm_routes(client, start, end)
+                routes = await _osrm_routes(client, [start, *stops, end])
                 provider = "osrm"
                 source = "OpenStreetMap Nominatim and OSRM demo server"
                 traffic_note = "GOOGLE_MAPS_API_KEY is not configured, so these are OSRM routing estimates without live traffic. Add the key to the root .env to enable traffic-aware Google routing."

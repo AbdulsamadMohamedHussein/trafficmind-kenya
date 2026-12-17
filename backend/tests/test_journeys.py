@@ -25,8 +25,8 @@ def _route(_client, _start, _destination):
     ]
 
 
-async def _osrm(client, start, destination):
-    return _route(client, start, destination)
+async def _osrm(client, points):
+    return _route(client, points[0], points[-1])
 
 
 def test_live_coordinates_replace_the_geocoded_origin(client, monkeypatch):
@@ -99,6 +99,7 @@ class _FakeOsrmResponse:
 
 class _FakeOsrmClient:
     def __init__(self) -> None:
+        self.url = ""
         self.params: dict = {}
 
     async def __aenter__(self) -> "_FakeOsrmClient":
@@ -108,6 +109,7 @@ class _FakeOsrmClient:
         return False
 
     async def get(self, _url: str, params: dict | None = None) -> _FakeOsrmResponse:
+        self.url = _url
         self.params = params or {}
         return _FakeOsrmResponse()
 
@@ -118,7 +120,7 @@ def test_osrm_steps_are_flattened_and_capped():
     start = {"latitude": -1.2921, "longitude": 36.8219}
     destination = {"latitude": -1.3, "longitude": 36.83}
 
-    routes = asyncio.run(journeys._osrm_routes(osrm_client, start, destination))
+    routes = asyncio.run(journeys._osrm_routes(osrm_client, [start, destination]))
 
     assert osrm_client.params["steps"] == "true"
     steps = routes[0]["steps"]
@@ -139,3 +141,54 @@ def test_osrm_steps_are_capped_for_long_routes():
     steps = journeys._osrm_steps({"legs": [long_leg]})
 
     assert len(steps) == journeys.MAX_ROUTE_STEPS
+
+
+def test_waypoints_are_geocoded_in_driving_order(client, monkeypatch):
+    """Stops sit between origin and destination, in the order the driver typed them."""
+    geocoded: list[str] = []
+    routed: list[list[dict]] = []
+
+    async def fake_geocode(client, query):
+        geocoded.append(query)
+        # Each place gets a distinct coordinate so the order is testable.
+        return {"name": query, "latitude": -1.2 - len(geocoded) / 100, "longitude": 36.8}
+
+    async def fake_routes(client, points):
+        routed.append(points)
+        return _route(None, None, None)
+
+    monkeypatch.setattr(journeys, "geocode", fake_geocode)
+    monkeypatch.setattr(journeys, "_osrm_routes", fake_routes)
+    monkeypatch.setattr(journeys, "google_routes_configured", lambda: False)
+    monkeypatch.setattr(journeys.asyncio, "sleep", _no_sleep)
+
+    response = client.post(
+        "/api/v1/routes/preview",
+        json={
+            "origin": "Nairobi CBD",
+            "destination": "Karen, Nairobi",
+            "waypoints": ["Westlands, Nairobi", "Kibera, Nairobi"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert geocoded == ["Nairobi CBD", "Westlands, Nairobi", "Kibera, Nairobi", "Karen, Nairobi"]
+    assert [point["name"] for point in routed[0]] == geocoded
+
+
+async def _no_sleep(_seconds: float) -> None:
+    """Nominatim spacing is not worth waiting for inside a test."""
+
+
+def test_waypoints_are_capped_at_three(client):
+    """An unbounded list would turn one preview into an unbounded geocoding run."""
+    response = client.post(
+        "/api/v1/routes/preview",
+        json={
+            "origin": "Nairobi CBD",
+            "destination": "Karen, Nairobi",
+            "waypoints": ["A", "B", "C", "D"],
+        },
+    )
+
+    assert response.status_code == 422

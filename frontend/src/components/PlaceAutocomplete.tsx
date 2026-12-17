@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { searchPlaces } from "../services/places";
 import type { PlaceSuggestion } from "../services/places";
 
@@ -7,6 +7,8 @@ type Props = {
   value: string;
   placeholder?: string;
   onChange: (value: string) => void;
+  /** Optional stops may stay empty; origin and destination may not. */
+  required?: boolean;
 };
 
 const DEBOUNCE_MS = 250;
@@ -21,12 +23,14 @@ const MIN_CHARS = 1;
  * label (e.g. "Westlands, Nairobi, Kenya") into the field, which the backend
  * geocoder then resolves when the journey is submitted.
  */
-export default function PlaceAutocomplete({ label, value, placeholder, onChange }: Props) {
+export default function PlaceAutocomplete({ label, value, placeholder, onChange, required = true }: Props) {
   const [options, setOptions] = useState<PlaceSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [notice, setNotice] = useState("");
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  // Several of these inputs can share a page, so each listbox needs its own id.
+  const optionsId = `place-options-${useId().replace(/:/g, "")}`;
 
   useEffect(() => {
     function onDocumentMouseDown(event: MouseEvent) {
@@ -106,12 +110,12 @@ export default function PlaceAutocomplete({ label, value, placeholder, onChange 
           role="combobox"
           aria-expanded={showOptions}
           aria-autocomplete="list"
-          aria-controls="place-options"
-          required
+          aria-controls={optionsId}
+          required={required}
         />
       </label>
       {showOptions && (
-        <ul className="place-options" id="place-options" role="listbox">
+        <ul className="place-options" id={optionsId} role="listbox">
           {options.map((option, index) => {
             const detail = [option.city, option.country].filter(Boolean).join(", ");
             return (

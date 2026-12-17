@@ -214,4 +214,9 @@ button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 10px 24px
 .place-options li small { color:#6a8ea0; font-size:10px; }
 .place-options li:hover, .place-options li.active { background:#12384a; }
 .place-notice { margin:6px 0 0; font-size:10px; color:#e6b56b; }
+.stop-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; }
+.stop-remove { align-self:end; width:42px; padding:13px 0; background:#0c1e2b; color:#8fb0bd; border:1px solid #294659; border-radius:9px; font-size:16px; line-height:1; }
+.stop-remove:hover { color:#ffd1d1; border-color:#7b3a44; }
+.add-stop { justify-self:start; width:auto; padding:6px 10px; background:transparent; color:#8cd9c2; border:1px dashed #2b5266; border-radius:8px; font-size:11px; font-weight:700; }
+.add-stop:hover { border-color:#20c99a; color:#20d6a0; }
 .stored-batch { margin-top:14px; border-top:1px solid #1d3a4d; padding-top:10px; }
