@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AttributionControl,
   LngLatBounds,
   Map as MapLibreMap,
   Marker as MapLibreMarker,
   NavigationControl,
+  Popup as MapLibrePopup,
   type ExpressionSpecification,
   type GeoJSONSource
 } from "maplibre-gl";
@@ -37,6 +38,33 @@ const ROUTE_CASING_WIDTH = 12;
 const ROUTE_INNER_WIDTH = 7;
 /** Unselected alternatives: pale lilac over a white casing. */
 const ALT_INNER_COLOUR = "#bfb8f5";
+
+/** Landmark layers the driver can switch on. Keys match the API's categories. */
+export type LandmarkCategory =
+  | "police"
+  | "hospital"
+  | "school"
+  | "government"
+  | "embassy"
+  | "airport"
+  | "bus_stop"
+  | "shopping";
+
+export const LANDMARK_STYLE: Record<LandmarkCategory, { label: string; colour: string }> = {
+  police: { label: "Police", colour: "#1d4ed8" },
+  hospital: { label: "Hospitals", colour: "#dc2626" },
+  school: { label: "Schools", colour: "#7c3aed" },
+  government: { label: "Government", colour: "#0f766e" },
+  embassy: { label: "Embassies", colour: "#b45309" },
+  airport: { label: "Airports", colour: "#0e7490" },
+  bus_stop: { label: "Bus stops", colour: "#475569" },
+  shopping: { label: "Shopping", colour: "#be185d" }
+};
+
+const LANDMARK_CATEGORIES = Object.keys(LANDMARK_STYLE) as LandmarkCategory[];
+/** Bus stops are the densest category, so they only appear once the view is close. */
+const BUS_STOP_MIN_ZOOM = 13;
+const LANDMARK_LIMIT_PER_CATEGORY = 120;
 
 /** Key-free vector basemap (OpenStreetMap data via OpenFreeMap). */
 const DEFAULT_BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
@@ -99,6 +127,29 @@ function markerElement(svg: string, className: string): HTMLDivElement {
   return element;
 }
 
+/** Great-circle distance in kilometres, used to rank the nearest landmarks. */
+function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const radius = 6371.0088;
+  const toRadians = (value: number) => (value * Math.PI) / 180;
+  const deltaLat = toRadians(lat2 - lat1);
+  const deltaLon = toRadians(lon2 - lon1);
+  const h =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(deltaLon / 2) ** 2;
+  return 2 * radius * Math.asin(Math.sqrt(h));
+}
+
+/** Popup body built as DOM, so a place name from OSM is never parsed as HTML. */
+function landmarkPopupBody(name: string | null, category: LandmarkCategory): HTMLElement {
+  const body = document.createElement("div");
+  const heading = document.createElement("strong");
+  heading.textContent = name || LANDMARK_STYLE[category]?.label || "Landmark";
+  const caption = document.createElement("small");
+  caption.textContent = `${LANDMARK_STYLE[category]?.label ?? "Landmark"} · OpenStreetMap`;
+  body.append(heading, caption);
+  return body;
+}
+
 const congestionColour: ExpressionSpecification = [
   "match",
   ["get", "congestion"],
@@ -136,6 +187,17 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
   // The latest route geometry, so the "Show route" button can re-centre the
   // view even after the user has panned or zoomed somewhere else.
   const routeRef = useRef<[number, number][] | null>(null);
+  const [activeCategories, setActiveCategories] = useState<LandmarkCategory[]>([]);
+  const [landmarkCounts, setLandmarkCounts] = useState<Partial<Record<LandmarkCategory, number>>>({});
+  const [landmarksLoading, setLandmarksLoading] = useState(false);
+  const [nearestLandmarks, setNearestLandmarks] = useState<
+    { id: number; name: string | null; category: LandmarkCategory; latitude: number; longitude: number; km: number }[]
+  >([]);
+  const activeCategoriesRef = useRef<LandmarkCategory[]>([]);
+  // Set by the layer effect and called on every pan, so one code path owns the
+  // current bounding box and the categories actually switched on.
+  const loadLandmarksRef = useRef<() => void>(() => {});
+  const landmarkRequestRef = useRef(0);
 
   /** Re-fit the view to the chosen journey, animated, like a map's re-center button. */
   function fitToRoute() {
@@ -145,6 +207,194 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
     const bounds = new LngLatBounds();
     for (const point of points) bounds.extend(point);
     map.fitBounds(bounds, { padding: 48, duration: 400 });
+  }
+
+  // Landmarks: one GeoJSON source refetched for whatever the view currently
+  // covers. Points come from the seeded places table, so switching a layer on
+  // costs nothing upstream and cannot show a place that was never recorded.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    activeCategoriesRef.current = activeCategories;
+
+    // MapLibre expressions are untyped arrays, so the paired category/colour
+    // table is asserted rather than spelled out by hand.
+    const colourByCategory = [
+      "match",
+      ["get", "category"],
+      ...LANDMARK_CATEGORIES.flatMap((category) => [category, LANDMARK_STYLE[category].colour]),
+      "#475569"
+    ] as unknown as ExpressionSpecification;
+
+    const openPopup = (event: { features?: { properties?: Record<string, unknown> }[]; lngLat: { lat: number; lng: number } }) => {
+      const properties = event.features?.[0]?.properties ?? {};
+      const category = String(properties.category ?? "") as LandmarkCategory;
+      new MapLibrePopup({ closeButton: false, offset: 10 })
+        .setLngLat([event.lngLat.lng, event.lngLat.lat])
+        .setDOMContent(landmarkPopupBody(properties.name ? String(properties.name) : null, category))
+        .addTo(map);
+    };
+
+    const ensureLayers = () => {
+      if (!map.getSource("landmarks")) {
+        map.addSource("landmarks", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] }
+        });
+        map.addLayer({
+          id: "landmarks-points",
+          type: "circle",
+          source: "landmarks",
+          filter: ["!=", ["get", "category"], "bus_stop"],
+          paint: {
+            "circle-color": colourByCategory,
+            "circle-radius": 5.5,
+            "circle-stroke-color": "#ffffff",
+            "circle-stroke-width": 1.6
+          }
+        });
+        map.addLayer({
+          id: "landmarks-bus-stops",
+          type: "circle",
+          source: "landmarks",
+          minzoom: BUS_STOP_MIN_ZOOM,
+          filter: ["==", ["get", "category"], "bus_stop"],
+          paint: {
+            "circle-color": colourByCategory,
+            "circle-radius": 3.5,
+            "circle-stroke-color": "#ffffff",
+            "circle-stroke-width": 1.2
+          }
+        });
+
+        for (const layerId of ["landmarks-points", "landmarks-bus-stops"]) {
+          map.on("click", layerId, openPopup);
+          map.on("mouseenter", layerId, () => {
+            map.getCanvas().style.cursor = "pointer";
+          });
+          map.on("mouseleave", layerId, () => {
+            map.getCanvas().style.cursor = "";
+          });
+        }
+      }
+      // Dots must never sit on top of the route ribbon.
+      for (const id of ["route-casing", "route-line", "traffic"]) {
+        if (map.getLayer(id)) map.moveLayer(id);
+      }
+    };
+
+    const load = async () => {
+      if (activeCategories.length === 0) {
+        const idle = map.getSource<GeoJSONSource>("landmarks");
+        idle?.setData({ type: "FeatureCollection", features: [] });
+        setLandmarkCounts({});
+        return;
+      }
+      // A slow earlier response must not overwrite a newer view.
+      const requestId = ++landmarkRequestRef.current;
+      const bounds = map.getBounds();
+      // Before the canvas has its final size the map can report a zero-area box,
+      // which the API rightly refuses. Wait for the view to settle instead of
+      // asking for nothing and showing "0 places".
+      if (!bounds || bounds.getNorth() - bounds.getSouth() < 1e-6 || bounds.getEast() - bounds.getWest() < 1e-6) {
+        map.once("idle", () => {
+          if (requestId === landmarkRequestRef.current) void load();
+        });
+        return;
+      }
+      setLandmarksLoading(true);
+      const params = new URLSearchParams({
+        south: bounds.getSouth().toFixed(5),
+        west: bounds.getWest().toFixed(5),
+        north: bounds.getNorth().toFixed(5),
+        east: bounds.getEast().toFixed(5),
+        categories: activeCategories.join(","),
+        limit: String(LANDMARK_LIMIT_PER_CATEGORY)
+      });
+      try {
+        const response = await fetch(`${apiBaseUrl}/api/v1/landmarks?${params.toString()}`);
+        if (!response.ok) return;
+        const data = (await response.json()) as {
+          counts?: Record<string, number>;
+          places: { id: number; name: string | null; category: string; latitude: number; longitude: number }[];
+        };
+        if (requestId !== landmarkRequestRef.current) return;
+        setLandmarkCounts(data.counts ?? {});
+        // A short "nearest" list is useful on a phone, where tapping a 5px dot is
+        // fiddly, and it gives the popup a DOM entry point as well as the canvas.
+        const centre = map.getCenter();
+        const withDistance = (data.places ?? []).map((place) => ({
+          ...place,
+          category: place.category as LandmarkCategory,
+          km: distanceKm(centre.lat, centre.lng, place.latitude, place.longitude)
+        }));
+        setNearestLandmarks(
+          withDistance
+            .filter((place) => place.km < 3)
+            .sort((a, b) => a.km - b.km)
+            .slice(0, 3)
+        );
+        // Re-fetch the source here rather than trusting a captured handle: the
+        // basemap style can be reloaded while a request is in flight.
+        const source = map.getSource<GeoJSONSource>("landmarks");
+        if (!source) return;
+        source.setData({
+          type: "FeatureCollection",
+          features: (data.places ?? []).map((place) => ({
+            type: "Feature" as const,
+            properties: { name: place.name, category: place.category },
+            geometry: { type: "Point" as const, coordinates: [place.longitude, place.latitude] }
+          }))
+        });
+      } catch {
+        // A landmark layer is an extra: if the API is unreachable the map still
+        // shows the route instead of reporting an error over the journey.
+      } finally {
+        if (requestId === landmarkRequestRef.current) setLandmarksLoading(false);
+      }
+    };
+
+    loadLandmarksRef.current = () => {
+      void load();
+    };
+
+    const start = () => {
+      ensureLayers();
+      void load();
+    };
+    if (map.isStyleLoaded()) start();
+    else map.once("load", start);
+  }, [activeCategories, apiBaseUrl]);
+
+  // Panning or zooming changes which places are on screen, so the visible set is
+  // refreshed when the gesture ends rather than on every frame.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const onMoveEnd = () => {
+      if (activeCategoriesRef.current.length > 0) loadLandmarksRef.current();
+    };
+    map.on("moveend", onMoveEnd);
+    return () => {
+      map.off("moveend", onMoveEnd);
+    };
+  }, []);
+
+  function toggleCategory(category: LandmarkCategory) {
+    setActiveCategories((current) =>
+      current.includes(category) ? current.filter((item) => item !== category) : [...current, category]
+    );
+  }
+
+  /** Centre a chosen landmark and open its popup, for the "nearest" list. */
+  function focusLandmark(place: { latitude: number; longitude: number; name: string | null; category: LandmarkCategory }) {
+    const map = mapRef.current;
+    if (!map) return;
+    map.easeTo({ center: [place.longitude, place.latitude], zoom: Math.max(map.getZoom(), 14) });
+    new MapLibrePopup({ closeButton: false, offset: 10 })
+      .setLngLat([place.longitude, place.latitude])
+      .setDOMContent(landmarkPopupBody(place.name, place.category))
+      .addTo(map);
   }
 
   useEffect(() => {
@@ -375,6 +625,58 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
 
   return (
     <>
+      <div className="landmark-bar">
+        <p className="eyebrow">SHOW ON MAP</p>
+        <div className="landmark-chips">
+          {LANDMARK_CATEGORIES.map((category) => {
+            const active = activeCategories.includes(category);
+            return (
+              <button
+                type="button"
+                key={category}
+                className={active ? "landmark-chip active" : "landmark-chip"}
+                aria-pressed={active}
+                onClick={() => toggleCategory(category)}
+              >
+                <span className="landmark-dot" style={{ background: LANDMARK_STYLE[category].colour }} />
+                {LANDMARK_STYLE[category].label}
+              </button>
+            );
+          })}
+        </div>
+        {activeCategories.length > 0 && (
+          <small className="landmark-note">
+            {activeCategories
+              .map(
+                (category) =>
+                  `${LANDMARK_STYLE[category].label} ${
+                    landmarksLoading ? "…" : (landmarkCounts[category] ?? 0)
+                  }`
+              )
+              .join(" · ")}
+            {" — in view. "}
+            Places are mapped by OpenStreetMap, so a hospital here is not a hospital reporting
+            capacity.
+          </small>
+        )}
+        {nearestLandmarks.length > 0 && (
+          <div className="landmark-nearest">
+            <span className="eyebrow">NEAREST</span>
+            {nearestLandmarks.map((place) => (
+              <button
+                type="button"
+                key={place.id}
+                className="landmark-near"
+                onClick={() => focusLandmark(place)}
+              >
+                <span className="landmark-dot" style={{ background: LANDMARK_STYLE[place.category].colour }} />
+                {place.name || LANDMARK_STYLE[place.category].label}
+                <small>{place.km.toFixed(1)} km</small>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <div className="map-frame">
         <div
           className="map-container osm-map"

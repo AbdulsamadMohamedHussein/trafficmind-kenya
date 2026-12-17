@@ -28,7 +28,10 @@ OVERPASS_ENDPOINTS = (
     OVERPASS_URL,
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 )
+# overpass-api.de answers 406 to requests without a User-Agent.
+OVERPASS_HEADERS = {"User-Agent": "TrafficMindKenya/1.0 (OSM ODbL data ingest)"}
 CACHE_PATH = Path(__file__).resolve().parents[3] / "data" / "raw" / "osm" / "nairobi_roads.json"
 # south, west, north, east around Nairobi
 NAIROBI_BBOX = (-1.45, 36.65, -1.16, 37.05)
@@ -122,7 +125,9 @@ async def fetch_overpass(client: httpx.AsyncClient, query: str, attempts: int = 
     for attempt in range(1, attempts + 1):
         for endpoint in OVERPASS_ENDPOINTS:
             try:
-                response = await client.post(endpoint, data={"data": query}, timeout=240)
+                response = await client.post(
+                    endpoint, data={"data": query}, timeout=180, headers=OVERPASS_HEADERS
+                )
                 if response.status_code != 200:
                     errors.append(f"{endpoint}: HTTP {response.status_code}")
                     continue

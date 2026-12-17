@@ -93,6 +93,17 @@ button:disabled { opacity: .6; cursor: wait; }
 .flow-legend-item { display: inline-flex; align-items: center; gap: 6px; color: #cfe4e0; font-size: 11px; }
 .flow-swatch { display: inline-block; width: 16px; height: 5px; border-radius: 3px; flex: none; }
 .flow-legend small { color: #849ead; font-size: 10px; line-height: 1.45; }
+.landmark-bar { margin: 0 0 10px; }
+.landmark-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.landmark-chip { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 6px 10px; border-radius: 20px; background: #0a1d2a; border: 1px solid #1d394c; color: #cfe4e0; font-size: 11px; font-weight: 600; }
+.landmark-chip:hover { border-color: #2c5a70; }
+.landmark-chip.active { border-color: #20c99a; background: #0d2c2c; color: #eff8fa; }
+.landmark-dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(255,255,255,.7); flex: none; }
+.landmark-note { display: block; margin-top: 7px; color: #7f9daa; font-size: 10px; line-height: 1.5; }
+.landmark-nearest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.landmark-near { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 5px 9px; border-radius: 8px; background: #0a1d2a; border: 1px solid #1d394c; color: #d7e7ea; font-size: 11px; font-weight: 600; }
+.landmark-near:hover { border-color: #20c99a; }
+.landmark-near small { color: #8fb0bd; font-size: 10px; font-weight: 500; }
 .route-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 16px 0 0; }
 .route-option { display: grid; gap: 3px; text-align: left; padding: 10px 12px; border-radius: 10px; background: #0a1d2a; border: 1px solid #1d394c; color: #d7e7ea; }
 .route-option:hover { border-color: #2c5a70; }

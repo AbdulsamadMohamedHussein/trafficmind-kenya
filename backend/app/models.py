@@ -35,6 +35,31 @@ class RoadSegment(Base):
     )
 
 
+class Place(Base):
+    """A named point of interest: police post, hospital, embassy, bus stop...
+
+    Seeded from OpenStreetMap so the map can show landmarks without calling a
+    paid places API on every pan.
+    """
+
+    __tablename__ = "places"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    osm_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    osm_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    name: Mapped[str | None] = mapped_column(String(160))
+    category: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    city: Mapped[str | None] = mapped_column(String(80))
+    data_source: Mapped[str | None] = mapped_column(String(80))
+
+    __table_args__ = (
+        UniqueConstraint("osm_type", "osm_id", name="uq_places_osm"),
+        Index("ix_places_bounds", "latitude", "longitude"),
+    )
+
+
 class TrafficObservation(Base):
     __tablename__ = "traffic_observations"
 
