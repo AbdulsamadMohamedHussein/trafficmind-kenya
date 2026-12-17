@@ -1,1 +1,22 @@
-{"name":"TrafficMind AI Kenya","short_name":"TrafficMind","start_url":"/","display":"standalone","background_color":"#08131e","theme_color":"#08131e","icons":[{"src":"/brand/trafficmind-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
+{
+  "id": "/",
+  "name": "TrafficMind AI Kenya",
+  "short_name": "TrafficMind",
+  "description": "Live traffic, weather-aware routing and journey forecasts for Kenyan roads.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#08131e",
+  "theme_color": "#08131e",
+  "lang": "en-KE",
+  "dir": "ltr",
+  "categories": ["navigation", "travel", "utilities"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/brand/trafficmind-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
