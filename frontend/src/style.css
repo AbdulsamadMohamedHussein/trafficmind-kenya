@@ -66,6 +66,9 @@ button:disabled { opacity: .6; cursor: wait; }
 .map-stage { position: relative; flex: 1; min-height: 520px; border-radius: 12px; overflow: hidden; background: #e9e5df; }
 .map-stage .map-container { position: absolute; inset: 0; min-height: 0; flex: none; border-radius: 0; }
 .maplibregl-map { font: inherit; }
+/* Re-center control, styled like the basemap's own white buttons. */
+.map-show-route { position: absolute; top: 12px; left: 12px; z-index: 3; padding: 9px 14px; border-radius: 8px; background: rgba(255, 255, 255, .96); color: #155e48; border: 1px solid rgba(60, 64, 67, .18); box-shadow: 0 1px 4px rgba(60, 64, 67, .3); font-size: 12px; font-weight: 700; }
+.map-show-route:hover { color: #0d4a38; }
 .map-pin { background: none; border: 0; }
 .map-pin svg { display: block; filter: drop-shadow(0 1px 2px rgba(60, 64, 67, .35)); }
 .map-pin-live { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #ffffff; box-shadow: 0 0 0 1px rgba(60, 64, 67, .3); }

@@ -133,6 +133,19 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
   const originMarkerRef = useRef<MapLibreMarker | null>(null);
   const destinationMarkerRef = useRef<MapLibreMarker | null>(null);
   const positionMarkerRef = useRef<MapLibreMarker | null>(null);
+  // The latest route geometry, so the "Show route" button can re-centre the
+  // view even after the user has panned or zoomed somewhere else.
+  const routeRef = useRef<[number, number][] | null>(null);
+
+  /** Re-fit the view to the chosen journey, animated, like a map's re-center button. */
+  function fitToRoute() {
+    const map = mapRef.current;
+    const points = routeRef.current;
+    if (!map || !points || points.length < 2) return;
+    const bounds = new LngLatBounds();
+    for (const point of points) bounds.extend(point);
+    map.fitBounds(bounds, { padding: 48, duration: 400 });
+  }
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -234,6 +247,7 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
       const trafficSource = map.getSource<GeoJSONSource>("traffic");
       if (!routeSource || !altSource || !trafficSource) return;
 
+      routeRef.current = routeCoordinates && routeCoordinates.length > 1 ? routeCoordinates : null;
       routeSource.setData(lineCollection(routeCoordinates && routeCoordinates.length > 1 ? [{ coordinates: routeCoordinates }] : []));
       altSource.setData(lineCollection(alternativeRoutes.map((coordinates) => ({ coordinates }))));
       trafficSource.setData(lineCollection(segmentColours.map((piece) => ({ coordinates: piece.coordinates, congestion: piece.congestion }))));
@@ -368,6 +382,11 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
           role="application"
           aria-label="Route map of the selected journey, with live traffic colours where readings exist"
         />
+        {routeCoordinates && routeCoordinates.length > 1 && (
+          <button type="button" className="map-show-route" onClick={fitToRoute}>
+            Show route
+          </button>
+        )}
       </div>
       {(segmentColours.length > 0 || trafficOverlay) && (
         <div className="flow-legend">
