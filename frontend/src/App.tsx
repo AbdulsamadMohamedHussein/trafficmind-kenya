@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import OsmRouteMap, { type CongestionLevel, type SegmentColour } from "./maps/OsmRouteMap";
+import type { CongestionLevel, SegmentColour } from "./maps/OsmRouteMap";
 import PlaceAutocomplete from "./components/PlaceAutocomplete";
 import "./style.css";
+
+// The mapping library is the heaviest dependency in the app and the map sits
+// below the fold, so it is loaded as its own chunk instead of blocking the
+// panels that answer the user's search.
+const OsmRouteMap = lazy(() => import("./maps/OsmRouteMap"));
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
@@ -682,16 +687,18 @@ export default function App() {
         </section>
         <section className="panel map-panel">
           <div className="map-heading"><div><p className="eyebrow">KENYA ROAD NETWORK</p><h2>OpenStreetMap route view</h2></div><span className="map-tag">NAIROBI PILOT</span></div>
-          <OsmRouteMap
-            origin={route?.origin ?? null}
-            destination={route?.destination ?? null}
-            routeCoordinates={selectedRoute?.geometry.coordinates ?? null}
-            alternativeRoutes={routeAlternatives}
-            currentPosition={currentPosition}
-            segmentColours={segmentColours}
-            apiBaseUrl={API_BASE}
-            trafficOverlay={Boolean(liveFlow)}
-          />
+          <Suspense fallback={<div className="map-frame" aria-hidden="true" />}>
+            <OsmRouteMap
+              origin={route?.origin ?? null}
+              destination={route?.destination ?? null}
+              routeCoordinates={selectedRoute?.geometry.coordinates ?? null}
+              alternativeRoutes={routeAlternatives}
+              currentPosition={currentPosition}
+              segmentColours={segmentColours}
+              apiBaseUrl={API_BASE}
+              trafficOverlay={Boolean(liveFlow)}
+            />
+          </Suspense>
           <p className="map-disclaimer">Map: OpenStreetMap data rendered by OpenFreeMap; the traffic shading is TomTom's live layer, served through this app so the key stays on the server. Without a TomTom key the route stays uncoloured instead of showing guessed congestion.</p>
         </section>
         <section className="panel results-panel" ref={resultsRef} data-tab={resultsTab}>
