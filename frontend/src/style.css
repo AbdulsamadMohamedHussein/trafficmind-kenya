@@ -48,6 +48,31 @@ h2 { font-size: 20px; margin-bottom: 10px; }
 .export-buttons button { width: auto; padding: 9px 13px; font-size: 11px; font-weight: 700; background: #0c1e2b; color: #8cd9c2; border: 1px solid #25516a; border-radius: 8px; }
 .export-buttons button:hover { border-color: #20c99a; }
 .journey-export small { display: block; margin-top: 9px; font-size: 10px; line-height: 1.5; color: #7f9daa; }
+/* Arrival planner: a target clock time in, the latest departure out. */
+.arrival-planner { display: grid; gap: 8px; padding: 14px 16px; margin: 14px 0 0; border-radius: 12px; background: #0c2230; border: 1px solid #1d394c; }
+.arrival-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.arrival-field span { color: #9eb6c4; font-size: 11px; }
+.arrival-field input { width: auto; padding: 8px 10px; font-size: 12px; font-weight: 700; background: #0a1d2a; border-color: #2b5266; }
+.arrival-planner strong { font-size: 14px; color: #eff8fa; line-height: 1.45; }
+.arrival-planner small { color: #9db9c4; font-size: 10.5px; line-height: 1.5; }
+.arrival-planner .secondary { justify-self: start; width: auto; padding: 8px 12px; font-size: 11px; font-weight: 700; background: #0c1e2b; color: #8cd9c2; border: 1px solid #25516a; border-radius: 8px; }
+.arrival-planner .secondary:hover { border-color: #20c99a; }
+/* Warnings reuse the existing traffic bands rather than inventing new colour. */
+.trip-warnings { display: grid; gap: 6px; padding: 14px 16px; margin: 14px 0 0; border-radius: 12px; background: #2a2113; border: 1px solid #4c3a1f; border-left: 3px solid #f59e0b; }
+.trip-warnings.alert-closure { background: #2f1a1c; border-color: #55302f; border-left-color: #ef4444; }
+.trip-warnings .warning-line { margin: 0; font-size: 11.5px; line-height: 1.5; color: #ffe6c7; }
+.trip-warnings small { color: #bda689; font-size: 10px; line-height: 1.5; }
+.time-loss { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: #0a1d2a; border: 1px solid #1d394c; }
+.time-loss > strong { display: block; margin: 6px 0 10px; font-size: 15px; color: #eff8fa; line-height: 1.4; }
+.delay-list { display: grid; gap: 8px; }
+.delay-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: baseline; padding: 9px 11px; border-radius: 9px; background: #0c2230; border: 1px solid #1d394c; }
+.delay-row span { color: #9eb6c4; font-size: 11px; }
+.delay-row strong { color: #f59e0b; font-size: 13px; }
+.delay-row small { grid-column: 1 / -1; color: #849ead; font-size: 10px; }
+.time-loss > small { display: block; margin-top: 10px; color: #7f9daa; font-size: 10px; line-height: 1.5; }
+.traffic-refresh { justify-self: start; width: auto; margin-top: 2px; padding: 6px 11px; font-size: 10.5px; font-weight: 700; border-radius: 8px; background: #173847; color: #d8f0f7; border: 1px solid #2b5266; }
+.traffic-refresh:hover:not(:disabled) { background: #1d4456; border-color: #3b6d84; }
+.traffic-refresh:disabled { opacity: .55; cursor: default; }
 .map-style-switch { display: inline-flex; gap: 4px; margin-left: auto; }
 .map-style-switch button { padding: 6px 10px; border-radius: 8px; font-size: 10px; font-weight: 700; background: #0c1e2b; color: #8ca6b5; border: 1px solid #25516a; }
 .map-style-switch button.active { background: #17b98c; color: #041b18; border-color: #17b98c; }

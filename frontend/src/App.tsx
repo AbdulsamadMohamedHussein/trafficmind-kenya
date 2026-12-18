@@ -205,12 +205,27 @@ const EAST_AFRICA_TIME_ZONE = "Africa/Nairobi";
  */
 function arrivalTimeLabel(durationSeconds: number): string {
   const arrival = new Date(Date.now() + durationSeconds * 1000);
-  return new Intl.DateTimeFormat("en-GB", {
+  return clockLabel(eatMinutesOfDay(arrival));
+}
+
+/** Minutes since midnight in Kenyan time, used by the arrival planner. */
+function eatMinutesOfDay(date: Date): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: EAST_AFRICA_TIME_ZONE,
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false
-  }).format(arrival);
+    hour12: false,
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
+
+/** Minutes rendered as a 24-hour clock, wrapping past midnight. */
+function clockLabel(minutes: number): string {
+  const normalised = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(normalised / 60)).padStart(2, "0")}:${String(normalised % 60).padStart(2, "0")}`;
 }
 
 type LivePosition = { latitude: number; longitude: number };
@@ -297,9 +312,10 @@ function saverFile(filename: string, content: string, type: string): void {
 function journeyCalendar(
   destinationLabel: string,
   durationSeconds: number,
-  description: string
+  description: string,
+  startDate: Date = new Date()
 ): string {
-  const start = new Date();
+  const start = startDate;
   const end = new Date(start.getTime() + durationSeconds * 1000);
   return [
     "BEGIN:VCALENDAR",
@@ -435,6 +451,11 @@ export default function App() {
   >([]);
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  /** Target arrival clock time ("07:30") used by the arrival planner. */
+  const [arrivalTarget, setArrivalTarget] = useState("");
+  /** Ticking clock, so leave-by advice and the traffic reading's age stay current. */
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [flowRefreshing, setFlowRefreshing] = useState(false);
   const [recentJourneys, setRecentJourneys] = useState<JourneyValues[]>(readRecentJourneys);
   /** Which of the key-free basemap styles the map is drawn with. */
   const [mapStyle, setMapStyle] = useState<"liberty" | "bright" | "positron">(() => {
@@ -564,6 +585,14 @@ export default function App() {
       .then((data) => setStoredBatch(data as StoredPredictionsResponse | null))
       .catch(() => setStoredBatch(null));
   }, [selectedModel, lastSegmentIds]);
+
+  // A quiet half-minute tick: the arrival planner and the "reading is N min
+  // old" caption need to move without re-fetching anything.
+  useEffect(() => {
+    if (!route) return;
+    const ticker = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(ticker);
+  }, [route]);
 
   /**
    * Load weather, matched roads, forecasts and live colours for one route
@@ -787,6 +816,31 @@ export default function App() {
     }
   }
 
+  /**
+   * Ask the live provider for the same roads again. One call on demand, so the
+   * colours and the time-loss estimate can be brought up to date without
+   * re-planning the journey — and without spending quota unattended.
+   */
+  async function refreshLiveTraffic() {
+    if (lastSegmentIds.length === 0) return;
+    setFlowRefreshing(true);
+    try {
+      const response = await fetch(`${API_BASE}/api/v1/traffic/flow?segment_ids=${lastSegmentIds.join(",")}`);
+      const data = await response.json() as LiveFlowResponse & { detail?: string };
+      if (response.ok) {
+        setLiveFlow(data);
+        setFlowMessage("");
+        setNowTick(Date.now());
+      } else {
+        setFlowMessage(data.detail || "Live traffic colours are unavailable.");
+      }
+    } catch {
+      setFlowMessage("The live traffic service could not be reached.");
+    } finally {
+      setFlowRefreshing(false);
+    }
+  }
+
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await runRouteSearch();
@@ -905,6 +959,104 @@ export default function App() {
         hour12: false
       }).format(new Date(liveFlow.observed_at))
     : "";
+
+  /** How old the live reading is, so "now" is never implied beyond the data. */
+  const trafficAgeMinutes = liveFlow
+    ? Math.max(0, Math.round((nowTick - new Date(liveFlow.observed_at).getTime()) / 60_000))
+    : null;
+
+  /**
+   * Where the journey's time goes: for every road with a live reading, the
+   * minutes it costs now minus the minutes it would cost at free flow. Only
+   * measured roads are counted, so the total is a floor, not the whole trip.
+   */
+  const timeLoss = (() => {
+    if (!liveFlow || !routeSegments) return null;
+    const rows = liveFlow.segments
+      .flatMap((flow) => {
+        const matched = routeSegments.segments.find((segment) => segment.road_segment_id === flow.road_segment_id);
+        if (!matched || flow.road_closure) return [];
+        if (!(flow.current_speed_kmh > 0) || !(flow.free_flow_speed_kmh > 0)) return [];
+        const delayMin =
+          (matched.overlap_km / flow.current_speed_kmh - matched.overlap_km / flow.free_flow_speed_kmh) * 60;
+        if (!(delayMin > 0.1)) return [];
+        return [{
+          id: flow.road_segment_id,
+          roadName: flow.road_name,
+          delayMin,
+          currentKmh: flow.current_speed_kmh,
+          freeKmh: flow.free_flow_speed_kmh,
+          km: matched.overlap_km
+        }];
+      })
+      .sort((left, right) => right.delayMin - left.delayMin);
+    return {
+      totalMin: rows.reduce((sum, row) => sum + row.delayMin, 0),
+      rows: rows.slice(0, 3),
+      measured: liveFlow.segments.length
+    };
+  })();
+
+  /**
+   * Warnings are assembled only from readings already on the page: closures and
+   * heavy bands from TomTom, rain chance from Open-Meteo. With no supporting
+   * reading, no warning is invented.
+   */
+  const tripWarnings = (() => {
+    const warnings: { key: string; text: string; severe: boolean }[] = [];
+    for (const flow of flowSegments) {
+      if (flow.road_closure) {
+        warnings.push({
+          key: `closure-${flow.road_segment_id}`,
+          text: `Road closure reported on ${flow.road_name}.`,
+          severe: true
+        });
+      }
+    }
+    const rainChance = routeWeather?.summary.precipitation_probability_max ?? null;
+    if (rainChance !== null && rainChance >= 50) {
+      warnings.push({
+        key: "rain",
+        text: `Rain likely somewhere on this route (${Math.round(rainChance)}% peak chance) — wet roads stretch braking distances.`,
+        severe: false
+      });
+    }
+    if (bandCounts.heavy > 0) {
+      warnings.push({
+        key: "heavy",
+        text: `Heavy traffic on ${bandCounts.heavy} of ${flowSegments.length} measured roads — allow extra time.`,
+        severe: false
+      });
+    }
+    return warnings;
+  })();
+
+  /**
+   * Arrival planner: the latest departure that still reaches the target clock
+   * time, using the router's estimate and Kenyan time. It says plainly that the
+   * duration is an estimate and that live traffic can still change it.
+   */
+  const arrivalPlan = (() => {
+    if (!selectedRoute || !arrivalTarget) return null;
+    const match = /^(\d{1,2}):(\d{2})$/.exec(arrivalTarget);
+    if (!match) return null;
+    const target = Number(match[1]) * 60 + Number(match[2]);
+    if (target > 1439) return null;
+    const nowMinutes = eatMinutesOfDay(new Date(nowTick));
+    const durationMinutes = Math.max(1, Math.round(selectedRoute.duration_s / 60));
+    const targetAbsolute = target <= nowMinutes ? target + 1440 : target;
+    const leaveAbsolute = targetAbsolute - durationMinutes;
+    const minutesUntilLeave = leaveAbsolute - nowMinutes;
+    return {
+      targetClock: clockLabel(target),
+      leaveClock: clockLabel(leaveAbsolute),
+      minutesUntilLeave,
+      minutesLate: -minutesUntilLeave,
+      durationMinutes,
+      arrivalNowClock: clockLabel(nowMinutes + durationMinutes),
+      startAt: nowTick + Math.max(0, minutesUntilLeave) * 60_000
+    };
+  })();
   // Which police stations, hospitals and embassies sit close to the chosen
   // route. Asked of the seeded places table for the route's own bounding box,
   // so it costs one indexed query per route and never an upstream call.
@@ -1189,6 +1341,64 @@ export default function App() {
             <p>Choose a starting point and a destination, then press Analyze my journey. The route, live congestion colours, weather along the way and road forecasts will appear here.</p>
             <small>Every search gets its own link, so you can share a journey or come back to it later.</small>
           </div>}
+          {selectedRoute && (
+            <div className="arrival-planner">
+              <p className="eyebrow">ARRIVAL PLANNER</p>
+              <label className="arrival-field">
+                <span>I need to arrive by</span>
+                <input
+                  type="time"
+                  value={arrivalTarget}
+                  onChange={(event) => setArrivalTarget(event.target.value)}
+                />
+              </label>
+              {arrivalPlan ? (
+                <>
+                  <strong>
+                    {arrivalPlan.minutesUntilLeave >= 0
+                      ? `Leave by ${arrivalPlan.leaveClock} EAT (${arrivalPlan.minutesUntilLeave === 0 ? "now" : `in ${arrivalPlan.minutesUntilLeave} min`}) to arrive by ${arrivalPlan.targetClock}`
+                      : `To arrive by ${arrivalPlan.targetClock} you needed to leave ${arrivalPlan.minutesLate} min ago — leaving now reaches about ${arrivalPlan.arrivalNowClock}`}
+                  </strong>
+                  <small>
+                    From this route's estimated {arrivalPlan.durationMinutes} min and Kenya time (EAT). Live
+                    traffic can still change it.
+                  </small>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() =>
+                      saverFile(
+                        "trafficmind-arrival.ics",
+                        journeyCalendar(
+                          destination,
+                          selectedRoute.duration_s,
+                          `${origin} to ${destination}. Arrive by ${arrivalPlan.targetClock} EAT. Duration is a router estimate, not a measurement.`,
+                          new Date(arrivalPlan.startAt)
+                        ),
+                        "text/calendar;charset=utf-8"
+                      )
+                    }
+                  >
+                    Add arrival deadline to calendar
+                  </button>
+                </>
+              ) : (
+                <small>Set a time to see the latest departure that still gets you there. Times are Kenyan (EAT).</small>
+              )}
+            </div>
+          )}
+          {tripWarnings.length > 0 && (
+            <div className={`trip-warnings${tripWarnings.some((warning) => warning.severe) ? " alert-closure" : ""}`}>
+              <p className="eyebrow">TRIP WARNINGS</p>
+              {tripWarnings.map((warning) => (
+                <p className="warning-line" key={warning.key}>{warning.text}</p>
+              ))}
+              <small>
+                Only from readings on this page: TomTom live flow and the Open-Meteo forecast along the
+                route. No reading, no warning.
+              </small>
+            </div>
+          )}
           {selectedRoute?.steps && selectedRoute.steps.length > 0 && (
             <div className="directions">
               <p className="eyebrow">TURN-BY-TURN DIRECTIONS</p>
@@ -1217,9 +1427,46 @@ export default function App() {
               )}
               <small className="traffic-updated">
                 Read at {flowUpdatedAt} EAT from {liveFlow?.provider ?? "the live provider"}
+                {trafficAgeMinutes === null ? "" : trafficAgeMinutes >= 1 ? ` · ${trafficAgeMinutes} min ago` : " · just now"}
                 {routeSegments && routeSegments.segments.length > flowSegments.length
                   ? ` · measured on ${flowSegments.length} of ${routeSegments.segments.length} matched roads`
                   : ""}
+              </small>
+              <button
+                type="button"
+                className="traffic-refresh"
+                onClick={() => void refreshLiveTraffic()}
+                disabled={flowRefreshing || lastSegmentIds.length === 0}
+              >
+                {flowRefreshing ? "Refreshing…" : "Refresh reading"}
+              </button>
+            </div>
+          )}
+          {timeLoss && timeLoss.measured > 0 && (
+            <div className="time-loss">
+              <p className="eyebrow">WHERE THE TIME GOES</p>
+              <strong>
+                {timeLoss.rows.length === 0
+                  ? "The measured roads are running at free-flow speed"
+                  : `${Math.max(1, Math.round(timeLoss.totalMin))} min lost to traffic on the measured roads`}
+              </strong>
+              {timeLoss.rows.length > 0 && (
+                <div className="delay-list">
+                  {timeLoss.rows.map((row) => (
+                    <div className="delay-row" key={`delay-${row.id}`}>
+                      <span>{row.roadName}</span>
+                      <strong>+{Math.max(1, Math.round(row.delayMin))} min</strong>
+                      <small>
+                        {Math.round(row.currentKmh)} km/h now vs {Math.round(row.freeKmh)} km/h free flow ·{" "}
+                        {row.km.toFixed(1)} km of this route
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <small>
+                Time on the {timeLoss.measured} roads with a live reading now, minus the same roads at free
+                flow. Roads without a reading are excluded, so this is a floor, not the whole trip.
               </small>
             </div>
           )}
