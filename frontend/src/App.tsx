@@ -451,6 +451,7 @@ export default function App() {
   >([]);
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [directionsCopied, setDirectionsCopied] = useState(false);
   /** Target arrival clock time ("07:30") used by the arrival planner. */
   const [arrivalTarget, setArrivalTarget] = useState("");
   /** Ticking clock, so leave-by advice and the traffic reading's age stay current. */
@@ -841,6 +842,32 @@ export default function App() {
     }
   }
 
+  /**
+   * Hand the driving directions to a driver in plain text — the shape that
+   * survives a WhatsApp paste, unlike a link they have to open.
+   */
+  async function copyDirections() {
+    if (!selectedRoute?.steps || selectedRoute.steps.length === 0) return;
+    const steps = selectedRoute.steps
+      .map((step, index) => `${index + 1}. ${stepInstruction(step)} (${stepDistance(step.distance_m)})`)
+      .join("\n");
+    const text = `${origin} → ${destination}\n${steps}\n\nAbout ${Math.round(selectedRoute.duration_s / 60)} min, ${(selectedRoute.distance_m / 1000).toFixed(1)} km. Planned with TrafficMind Kenya; durations are router estimates.`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setDirectionsCopied(true);
+      window.setTimeout(() => setDirectionsCopied(false), 2500);
+    } catch {
+      setDirectionsCopied(false);
+    }
+  }
+
+  /** Swap the two ends of the journey; stops travel with them in reverse. */
+  function swapEndpoints() {
+    setOrigin(destination);
+    setDestination(origin);
+    setStops((current) => [...current].reverse());
+  }
+
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await runRouteSearch();
@@ -897,6 +924,11 @@ export default function App() {
     if (!matched) return [];
     return matched.geometry.map((coordinates) => ({ coordinates, congestion: flow.congestion }));
   });
+
+  // OSM speed limits for the matched roads, where the data records one.
+  const speedLimits = new Map<number, number | null>(
+    (segmentPredictions?.segments ?? []).map((segment) => [segment.road_segment_id, segment.speed_limit_kmh])
+  );
 
   const flowSegments = liveFlow?.segments ?? [];
   const bandCounts: Record<CongestionLevel, number> = {
@@ -1120,6 +1152,9 @@ export default function App() {
               placeholder="Nairobi CBD"
               onChange={setOrigin}
             />
+            <button type="button" className="swap-endpoints" onClick={swapEndpoints}>
+              Swap start and destination
+            </button>
             {stops.map((stop, index) => (
               <div className="stop-row" key={index}>
                 <PlaceAutocomplete
@@ -1401,7 +1436,12 @@ export default function App() {
           )}
           {selectedRoute?.steps && selectedRoute.steps.length > 0 && (
             <div className="directions">
-              <p className="eyebrow">TURN-BY-TURN DIRECTIONS</p>
+              <div className="directions-header">
+                <p className="eyebrow">TURN-BY-TURN DIRECTIONS</p>
+                <button type="button" className="copy-directions" onClick={() => void copyDirections()}>
+                  {directionsCopied ? "Copied" : "Copy as text"}
+                </button>
+              </div>
               <ol className="direction-list">
                 {selectedRoute.steps.map((step, index) => (
                   <li key={`step-${index}-${step.maneuver}-${step.name}`}>
@@ -1640,11 +1680,14 @@ export default function App() {
                     <small>
                       {flow.congestion.replace("_", " ")} · free flow {Math.round(flow.free_flow_speed_kmh)} km/h
                       {flow.road_closure ? " · closed" : ""}
+                      {speedLimits.get(flow.road_segment_id)
+                        ? ` · limit ${Math.round(speedLimits.get(flow.road_segment_id) as number)} km/h`
+                        : ""}
                     </small>
                   </div>
                 ))}
               </div>
-              <p className="map-disclaimer">Live TomTom flow readings for the roads on this route. The congestion band compares the current speed with the road's free-flow speed.</p>
+              <p className="map-disclaimer">Live TomTom flow readings for the roads on this route. The congestion band compares the current speed with the road's free-flow speed. Speed limits come from OpenStreetMap where one is mapped, so an absent limit means OSM has none, not that the road has no limit.</p>
             </div>
           ) : route && (busy || detailsBusy) ? (
             <div className="road-route">

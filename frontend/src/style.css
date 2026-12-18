@@ -73,6 +73,13 @@ h2 { font-size: 20px; margin-bottom: 10px; }
 .traffic-refresh { justify-self: start; width: auto; margin-top: 2px; padding: 6px 11px; font-size: 10.5px; font-weight: 700; border-radius: 8px; background: #173847; color: #d8f0f7; border: 1px solid #2b5266; }
 .traffic-refresh:hover:not(:disabled) { background: #1d4456; border-color: #3b6d84; }
 .traffic-refresh:disabled { opacity: .55; cursor: default; }
+/* Small utilities that keep the form and the directions card tidy. */
+.swap-endpoints { justify-self: start; width: auto; margin-top: -8px; padding: 6px 10px; font-size: 10.5px; font-weight: 700; background: none; color: #8ca6b5; border: 1px dashed #2b5266; border-radius: 8px; }
+.swap-endpoints:hover { color: #b7efe0; border-color: #3b6d84; }
+.directions-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.directions-header .eyebrow { margin: 0; }
+.copy-directions { width: auto; padding: 5px 9px; font-size: 10px; font-weight: 700; background: #0c1e2b; color: #8cd9c2; border: 1px solid #25516a; border-radius: 7px; }
+.copy-directions:hover { border-color: #20c99a; }
 .map-style-switch { display: inline-flex; gap: 4px; margin-left: auto; }
 .map-style-switch button { padding: 6px 10px; border-radius: 8px; font-size: 10px; font-weight: 700; background: #0c1e2b; color: #8ca6b5; border: 1px solid #25516a; }
 .map-style-switch button.active { background: #17b98c; color: #041b18; border-color: #17b98c; }
