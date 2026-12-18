@@ -147,6 +147,9 @@ button:disabled { opacity: .6; cursor: wait; }
 .landmark-chip.active { border-color: #20c99a; background: #0d2c2c; color: #eff8fa; }
 .landmark-dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(255,255,255,.7); flex: none; }
 .landmark-note { display: block; margin-top: 7px; color: #7f9daa; font-size: 10px; line-height: 1.5; }
+.landmark-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; color: #ffd1d1; font-size: 10px; line-height: 1.5; }
+.landmark-retry { width: auto; padding: 4px 9px; font-size: 10px; font-weight: 700; background: #0c1e2b; color: #8cd9c2; border: 1px solid #25516a; border-radius: 7px; }
+.landmark-retry:hover { border-color: #20c99a; }
 .landmark-nearest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .landmark-near { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 5px 9px; border-radius: 8px; background: #0a1d2a; border: 1px solid #1d394c; color: #d7e7ea; font-size: 11px; font-weight: 600; }
 .landmark-near:hover { border-color: #20c99a; }

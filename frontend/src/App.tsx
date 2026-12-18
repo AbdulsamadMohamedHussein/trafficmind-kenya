@@ -9,7 +9,17 @@ import "./style.css";
 // panels that answer the user's search.
 const OsmRouteMap = lazy(() => import("./maps/OsmRouteMap"));
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+// The API runs on port 8000 beside the dev server. Following the page's own
+// hostname keeps 127.0.0.1 pages talking to 127.0.0.1 and stops "localhost"
+// pointing at a different machine when the page is opened from one.
+function resolveApiBase(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL;
+  if (configured) return configured;
+  if (typeof window === "undefined") return "http://localhost:8000";
+  return `${window.location.protocol}//${window.location.hostname}:8000`;
+}
+
+const API_BASE = resolveApiBase();
 
 type Place = { name: string; latitude: number; longitude: number };
 type RouteStep = { name: string; maneuver: string; modifier?: string | null; distance_m: number };

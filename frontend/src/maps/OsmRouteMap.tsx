@@ -65,6 +65,12 @@ const LANDMARK_CATEGORIES = Object.keys(LANDMARK_STYLE) as LandmarkCategory[];
 /** Bus stops are the densest category, so they only appear once the view is close. */
 const BUS_STOP_MIN_ZOOM = 13;
 const LANDMARK_LIMIT_PER_CATEGORY = 120;
+/**
+ * Layers switched on at first paint. The map should open with the places the
+ * driver asked for already visible, and bus stops stay off until the user wants
+ * the densest layer.
+ */
+const DEFAULT_LANDMARK_CATEGORIES = LANDMARK_CATEGORIES.filter((category) => category !== "bus_stop");
 
 /** Key-free vector basemap (OpenStreetMap data via OpenFreeMap). */
 const DEFAULT_BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
@@ -187,9 +193,12 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
   // The latest route geometry, so the "Show route" button can re-centre the
   // view even after the user has panned or zoomed somewhere else.
   const routeRef = useRef<[number, number][] | null>(null);
-  const [activeCategories, setActiveCategories] = useState<LandmarkCategory[]>([]);
+  const [activeCategories, setActiveCategories] = useState<LandmarkCategory[]>(DEFAULT_LANDMARK_CATEGORIES);
   const [landmarkCounts, setLandmarkCounts] = useState<Partial<Record<LandmarkCategory, number>>>({});
   const [landmarksLoading, setLandmarksLoading] = useState(false);
+  // A failed request must be visible. Showing "0 places" when the API is
+  // unreachable reads like an empty map, which is a different fact.
+  const [landmarkError, setLandmarkError] = useState("");
   const [nearestLandmarks, setNearestLandmarks] = useState<
     { id: number; name: string | null; category: LandmarkCategory; latitude: number; longitude: number; km: number }[]
   >([]);
@@ -288,6 +297,7 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
         const idle = map.getSource<GeoJSONSource>("landmarks");
         idle?.setData({ type: "FeatureCollection", features: [] });
         setLandmarkCounts({});
+        setLandmarkError("");
         return;
       }
       // A slow earlier response must not overwrite a newer view.
@@ -297,9 +307,9 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
       // which the API rightly refuses. Wait for the view to settle instead of
       // asking for nothing and showing "0 places".
       if (!bounds || bounds.getNorth() - bounds.getSouth() < 1e-6 || bounds.getEast() - bounds.getWest() < 1e-6) {
-        map.once("idle", () => {
+        window.setTimeout(() => {
           if (requestId === landmarkRequestRef.current) void load();
-        });
+        }, 300);
         return;
       }
       setLandmarksLoading(true);
@@ -313,12 +323,17 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
       });
       try {
         const response = await fetch(`${apiBaseUrl}/api/v1/landmarks?${params.toString()}`);
-        if (!response.ok) return;
+        if (requestId !== landmarkRequestRef.current) return;
+        if (!response.ok) {
+          setLandmarkError(`The places service answered ${response.status}.`);
+          return;
+        }
         const data = (await response.json()) as {
           counts?: Record<string, number>;
           places: { id: number; name: string | null; category: string; latitude: number; longitude: number }[];
         };
         if (requestId !== landmarkRequestRef.current) return;
+        setLandmarkError("");
         setLandmarkCounts(data.counts ?? {});
         // A short "nearest" list is useful on a phone, where tapping a 5px dot is
         // fiddly, and it gives the popup a DOM entry point as well as the canvas.
@@ -347,8 +362,10 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
           }))
         });
       } catch {
-        // A landmark layer is an extra: if the API is unreachable the map still
-        // shows the route instead of reporting an error over the journey.
+        // Still not fatal for the route, but it must not masquerade as "0 places".
+        if (requestId === landmarkRequestRef.current) {
+          setLandmarkError("The places service could not be reached.");
+        }
       } finally {
         if (requestId === landmarkRequestRef.current) setLandmarksLoading(false);
       }
@@ -644,7 +661,15 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
             );
           })}
         </div>
-        {activeCategories.length > 0 && (
+        {activeCategories.length > 0 && landmarkError && (
+          <small className="landmark-error" role="status">
+            {landmarkError}{" "}
+            <button type="button" className="landmark-retry" onClick={() => loadLandmarksRef.current()}>
+              Retry
+            </button>
+          </small>
+        )}
+        {activeCategories.length > 0 && !landmarkError && (
           <small className="landmark-note">
             {activeCategories
               .map(
