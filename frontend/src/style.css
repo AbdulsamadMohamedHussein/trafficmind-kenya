@@ -101,6 +101,21 @@ button:disabled { opacity: .6; cursor: wait; }
 .assistant-panel form button { background: #1d6f8c; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 12px; cursor: pointer; }
 .assistant-panel form button:disabled { opacity: .5; }
 .assistant-answer { margin-top: 14px; background: #0c1e2b; border: 1px solid #1d3a4d; border-radius: 10px; padding: 12px; }
+.assistant-examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.assistant-examples button { width: auto; padding: 6px 10px; border-radius: 16px; background: #0c1e2b; color: #8cd9c2; border: 1px solid #25516a; font-size: 10.5px; font-weight: 600; text-align: left; }
+.assistant-examples button:hover { border-color: #20c99a; }
+/* Computer vision: the photo stays in the browser; boxes are drawn on canvas. */
+.vision-panel { border-top: 1px solid #203b4c; margin-top: 20px; padding-top: 18px; display: grid; gap: 10px; }
+.vision-intro { font-size: 11px; margin: 0; }
+.vision-file { width: 100%; padding: 10px; font-size: 11px; color: #9eb6c4; background: #081824; border: 1px dashed #2b5266; border-radius: 9px; }
+.vision-file::file-selector-button { margin-right: 9px; padding: 6px 10px; font-size: 11px; font-weight: 700; color: #8cd9c2; background: #0c1e2b; border: 1px solid #25516a; border-radius: 7px; cursor: pointer; }
+.vision-canvas { width: 100%; border-radius: 10px; border: 1px solid #1d394c; background: #04141c; }
+.vision-results { display: grid; gap: 7px; }
+.vision-results > strong { font-size: 15px; color: #eff8fa; }
+.vision-results small { color: #9db9c4; font-size: 10.5px; line-height: 1.5; }
+.vision-counts { display: flex; flex-wrap: wrap; gap: 6px; }
+.vision-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 14px; background: #0a1d2a; border: 1px solid #1d394c; font-size: 10.5px; color: #cfe4e0; }
+.vision-chip strong { color: #20c99a; font-size: 11px; }
 .assistant-question { font-size: 12px; color: #8cd9c2; margin-bottom: 8px; }
 .assistant-response { font-size: 12px; color: #cfe0e8; line-height: 1.6; white-space: pre-wrap; }
 .assistant-sources { margin-top: 12px; border-top: 1px solid #1d3a4d; padding-top: 10px; }

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { CongestionLevel, SegmentColour } from "./maps/OsmRouteMap";
 import PlaceAutocomplete from "./components/PlaceAutocomplete";
+import VisionPanel from "./components/VisionPanel";
 import "./style.css";
 
 // The mapping library is the heaviest dependency in the app and the map sits
@@ -143,6 +144,16 @@ type AssistantResponse = {
   llm_used: boolean;
   disclaimer: string;
 };
+
+/**
+ * Questions that map to documents actually stored in the knowledge base, so a
+ * first click demonstrates the retrieval instead of returning nothing.
+ */
+const ASSISTANT_EXAMPLES = [
+  "What is the speed limit on the Nairobi Expressway?",
+  "What are the penalties for drink driving in Kenya?",
+  "Which Nairobi roads are worst at rush hour?"
+];
 
 function weatherLabel(code?: number | null): string {
   if (code === undefined || code === null) return "Unknown conditions";
@@ -496,6 +507,7 @@ export default function App() {
   const [storedBatch, setStoredBatch] = useState<StoredPredictionsResponse | null>(null);
   const [assistantQuestion, setAssistantQuestion] = useState("");
   const [assistantAnswer, setAssistantAnswer] = useState<AssistantResponse | null>(null);
+  const [assistantError, setAssistantError] = useState("");
   const [assistantBusy, setAssistantBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -914,20 +926,35 @@ export default function App() {
 
   async function handleAskAssistant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!assistantQuestion.trim()) return;
+    await askAssistant(assistantQuestion);
+  }
+
+  /**
+   * Ask the knowledge base directly. Failures are shown rather than swallowed:
+   * "nothing happened" is the one outcome a user cannot diagnose.
+   */
+  async function askAssistant(question: string) {
+    if (!question.trim()) {
+      setAssistantError("Type a question first.");
+      return;
+    }
     setAssistantBusy(true);
     setAssistantAnswer(null);
+    setAssistantError("");
     try {
       const response = await fetch(`${API_BASE}/api/v1/assistant/ask`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: assistantQuestion })
+        body: JSON.stringify({ question })
       });
-      if (response.ok) {
-        setAssistantAnswer(await response.json() as AssistantResponse);
+      const data = await response.json() as AssistantResponse & { detail?: string };
+      if (!response.ok) {
+        setAssistantError(data.detail || `The assistant service answered ${response.status}.`);
+        return;
       }
+      setAssistantAnswer(data);
     } catch {
-      // ignore network errors in the assistant panel
+      setAssistantError("The assistant service could not be reached.");
     } finally {
       setAssistantBusy(false);
     }
@@ -1261,17 +1288,38 @@ export default function App() {
             <div className="status-row"><span>Weather API</span><strong className="connected">Available</strong></div>
             <div className="status-row"><span>Live traffic colours</span><strong className={liveFlow ? "connected" : "pending"}>{liveFlow ? "TomTom" : "Not configured"}</strong></div>
             <div className="status-row"><span>ML prediction</span><strong className={predictionStatus?.model_loaded ? "connected" : "pending"}>{predictionStatus?.model_loaded ? `${predictionStatus.model_name} (benchmark demo)` : "Not trained"}</strong></div>
-            <div className="status-row"><span>Computer vision</span><strong className="pending">Not configured</strong></div>
+            <div className="status-row"><span>Computer vision</span><strong className="connected">COCO-SSD (on-device demo)</strong></div>
           </div>
           <div className="assistant-panel">
             <p className="eyebrow">KNOWLEDGE ASSISTANT</p>
             <p className="muted">Ask about Kenyan traffic rules and road safety. Answers are grounded in the local knowledge base.</p>
+            <div className="assistant-examples">
+              {ASSISTANT_EXAMPLES.map((example) => (
+                <button
+                  type="button"
+                  key={example}
+                  onClick={() => {
+                    setAssistantQuestion(example);
+                    void askAssistant(example);
+                  }}
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
             <form onSubmit={handleAskAssistant}>
               <input value={assistantQuestion} onChange={(event) => setAssistantQuestion(event.target.value)} placeholder="e.g. What is the speed limit on the Expressway?" />
               <button type="submit" disabled={assistantBusy}>{assistantBusy ? "Searching..." : "Ask"}</button>
             </form>
             {assistantBusy && <SkeletonRows rows={2} />}
-            {assistantAnswer && (
+            {assistantError && <p className="error-message">{assistantError}</p>}
+            {assistantAnswer && assistantAnswer.retrieval_count === 0 && (
+              <p className="empty-state">
+                Nothing in the knowledge base matched that question. Try one of the examples above — they map
+                to documents that are actually stored.
+              </p>
+            )}
+            {assistantAnswer && assistantAnswer.retrieval_count > 0 && (
               <div className="assistant-answer">
                 <p className="assistant-question">Q: {assistantAnswer.question}</p>
                 <p className="assistant-response">{assistantAnswer.answer}</p>
@@ -1290,6 +1338,7 @@ export default function App() {
               </div>
             )}
           </div>
+          <VisionPanel />
         </section>
         <section className="panel map-panel">
           <div className="map-heading">
