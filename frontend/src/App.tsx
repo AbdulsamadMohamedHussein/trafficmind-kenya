@@ -232,8 +232,107 @@ const REROUTE_DISTANCE_KM = 0.2;
 /** ...and at most this often, so a fast drive cannot flood the routing provider. */
 const REROUTE_INTERVAL_MS = 60_000;
 
-/** Placeholder rows shown while a section's data is still in flight. */
-function SkeletonRows({ rows = 3 }: { rows?: number }) {
+/** Kilometres in one degree of latitude, used by the flat distance calculation. */
+const KM_PER_DEGREE_LAT = 110.574;
+
+/**
+ * Distance in kilometres from a place to the route line, approximated in a flat
+ * frame. Good enough to answer "is this hospital actually on my way?", where a
+ * few tens of metres change nothing.
+ */
+function distanceToRouteKm(latitude: number, longitude: number, line: [number, number][]): number {
+  const kmPerDegreeLon = 111.32 * Math.cos((latitude * Math.PI) / 180);
+  let best = Number.POSITIVE_INFINITY;
+  for (let index = 1; index < line.length; index += 1) {
+    const [startLon, startLat] = line[index - 1];
+    const [endLon, endLat] = line[index];
+    const pointX = (longitude - startLon) * kmPerDegreeLon;
+    const pointY = (latitude - startLat) * KM_PER_DEGREE_LAT;
+    const edgeX = (endLon - startLon) * kmPerDegreeLon;
+    const edgeY = (endLat - startLat) * KM_PER_DEGREE_LAT;
+    const edgeLength = edgeX * edgeX + edgeY * edgeY;
+    const along = edgeLength === 0 ? 0 : Math.max(0, Math.min(1, (pointX * edgeX + pointY * edgeY) / edgeLength));
+    const dx = pointX - along * edgeX;
+    const dy = pointY - along * edgeY;
+    best = Math.min(best, Math.hypot(dx, dy));
+  }
+  return best;
+}
+
+const ESSENTIAL_LABEL: Record<string, string> = {
+  police: "Police station",
+  hospital: "Hospital",
+  embassy: "Embassy"
+};
+
+/** Calendar and GPX exports need the text escaped for their own formats. */
+function escapeCalendarText(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+}
+
+function escapeXmlText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** UTC stamp in the form the calendar standard requires: 20261218T093000Z. */
+function calendarStamp(date: Date): string {
+  return `${date.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`;
+}
+
+function saverFile(filename: string, content: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * A calendar entry for the trip: leave now, arrive at the estimated time. The
+ * duration is the router's estimate, which is what a calendar can honestly say.
+ */
+function journeyCalendar(
+  destinationLabel: string,
+  durationSeconds: number,
+  description: string
+): string {
+  const start = new Date();
+  const end = new Date(start.getTime() + durationSeconds * 1000);
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//TrafficMind Kenya//Journey//EN",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:${Date.now()}@trafficmind.ke`,
+    `DTSTAMP:${calendarStamp(new Date())}`,
+    `DTSTART:${calendarStamp(start)}`,
+    `DTEND:${calendarStamp(end)}`,
+    `SUMMARY:${escapeCalendarText(`Drive to ${destinationLabel}`)}`,
+    `LOCATION:${escapeCalendarText(destinationLabel)}`,
+    `DESCRIPTION:${escapeCalendarText(description)}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+    ""
+  ].join("\r\n");
+}
+
+/** A bare GPX track: the route line only, no invented waypoints or timings. */
+function journeyGpx(name: string, coordinates: [number, number][]): string {
+  const points = coordinates
+    .map(([longitude, latitude]) => `<trkpt lat="${latitude}" lon="${longitude}"></trkpt>`)
+    .join("");
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<gpx version="1.1" creator="TrafficMind Kenya" xmlns="http://www.topografix.com/GPX/1/1">' +
+    `<trk><name>${escapeXmlText(name)}</name><trkseg>${points}</trkseg></trk></gpx>`
+  );
+}
+
+/** Placeholder rows shown while a section's data is still in flight. */function SkeletonRows({ rows = 3 }: { rows?: number }) {
   return (
     <div className="sample-list" aria-hidden="true">
       {Array.from({ length: rows }, (_, index) => (
@@ -330,6 +429,10 @@ export default function App() {
   const [liveFlow, setLiveFlow] = useState<LiveFlowResponse | null>(null);
   const [flowMessage, setFlowMessage] = useState("");
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
+  /** Police stations, hospitals and embassies close to the chosen route. */
+  const [routeEssentials, setRouteEssentials] = useState<
+    { id: number; name: string | null; category: string; km: number }[]
+  >([]);
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [recentJourneys, setRecentJourneys] = useState<JourneyValues[]>(readRecentJourneys);
@@ -802,6 +905,50 @@ export default function App() {
         hour12: false
       }).format(new Date(liveFlow.observed_at))
     : "";
+  // Which police stations, hospitals and embassies sit close to the chosen
+  // route. Asked of the seeded places table for the route's own bounding box,
+  // so it costs one indexed query per route and never an upstream call.
+  useEffect(() => {
+    const line = selectedRoute?.geometry.coordinates;
+    if (!line || line.length < 2) {
+      setRouteEssentials([]);
+      return;
+    }
+    const latitudes = line.map(([, latitude]) => latitude);
+    const longitudes = line.map(([longitude]) => longitude);
+    const params = new URLSearchParams({
+      south: Math.min(...latitudes).toFixed(5),
+      west: Math.min(...longitudes).toFixed(5),
+      north: Math.max(...latitudes).toFixed(5),
+      east: Math.max(...longitudes).toFixed(5),
+      categories: "police,hospital,embassy",
+      limit: "120"
+    });
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/v1/landmarks?${params.toString()}`);
+        if (!response.ok) return;
+        const data = (await response.json()) as {
+          places: { id: number; name: string | null; category: string; latitude: number; longitude: number }[];
+        };
+        if (cancelled) return;
+        setRouteEssentials(
+          (data.places ?? [])
+            .map((place) => ({ id: place.id, name: place.name, category: place.category, km: distanceToRouteKm(place.latitude, place.longitude, line) }))
+            .filter((place) => place.km <= 0.8)
+            .sort((left, right) => left.km - right.km)
+            .slice(0, 4)
+        );
+      } catch {
+        // The card simply stays hidden if the places API is unreachable.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRoute]);
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -1093,6 +1240,65 @@ export default function App() {
                   </small>
                 </>
               )}
+            </div>
+          )}
+          {routeEssentials.length > 0 && (
+            <div className="route-essentials">
+              <p className="eyebrow">ALONG YOUR ROUTE</p>
+              <div className="essentials-list">
+                {routeEssentials.map((place) => (
+                  <div className="essential-row" key={place.id}>
+                    <strong>{place.name || ESSENTIAL_LABEL[place.category] || "Mapped place"}</strong>
+                    <small>
+                      {ESSENTIAL_LABEL[place.category] ?? "Place"} ·{" "}
+                      {place.km < 0.08 ? "on the route" : `${place.km.toFixed(1)} km off the route`}
+                    </small>
+                  </div>
+                ))}
+              </div>
+              <small className="essentials-note">
+                Within 800 m of this route, mapped by OpenStreetMap. A nearby police station or
+                hospital is a mapped place, not a live service status.
+              </small>
+            </div>
+          )}
+          {selectedRoute && (
+            <div className="journey-export">
+              <p className="eyebrow">TAKE IT WITH YOU</p>
+              <div className="export-buttons">
+                <button
+                  type="button"
+                  onClick={() =>
+                    saverFile(
+                      "trafficmind-journey.ics",
+                      journeyCalendar(
+                        destination,
+                        selectedRoute.duration_s,
+                        `${origin} to ${destination}. ${(selectedRoute.distance_m / 1000).toFixed(1)} km, about ${Math.round(selectedRoute.duration_s / 60)} min. Planned with TrafficMind Kenya.`
+                      ),
+                      "text/calendar;charset=utf-8"
+                    )
+                  }
+                >
+                  Add to calendar
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    saverFile(
+                      "trafficmind-route.gpx",
+                      journeyGpx(`${origin} to ${destination}`, selectedRoute.geometry.coordinates),
+                      "application/gpx+xml;charset=utf-8"
+                    )
+                  }
+                >
+                  Download route (.gpx)
+                </button>
+              </div>
+              <small>
+                The calendar entry plans leaving now and the estimated arrival. The GPX holds the
+                route line only; the duration is a router estimate, not a live measurement.
+              </small>
             </div>
           )}
           {departureAdvice && (
