@@ -80,6 +80,22 @@ type LiveFlowResponse = {
   segments: LiveFlowSegment[];
 };
 
+type TrafficHistoryRow = {
+  road_segment_id: number;
+  observed_at: string;
+  average_speed_kmh: number | null;
+  congestion_level: string | null;
+  quality_flag: string | null;
+  data_source: string | null;
+};
+
+type TrafficHistoryResponse = {
+  count: number;
+  window_hours: number;
+  note: string;
+  observations: TrafficHistoryRow[];
+};
+
 type PredictionStatus = {
   model_loaded: boolean;
   model_name: string | null;
@@ -474,6 +490,8 @@ export default function App() {
   const [routeWeather, setRouteWeather] = useState<RouteWeatherResponse | null>(null);
   const [routeSegments, setRouteSegments] = useState<RouteSegmentsResponse | null>(null);
   const [liveFlow, setLiveFlow] = useState<LiveFlowResponse | null>(null);
+  /** Readings the collection job has stored for this route in the last day. */
+  const [trafficHistory, setTrafficHistory] = useState<TrafficHistoryResponse | null>(null);
   const [flowMessage, setFlowMessage] = useState("");
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   /** Police stations, hospitals and embassies close to the chosen route. */
@@ -548,6 +566,7 @@ export default function App() {
         setRouteSegments(null);
         setSegmentPredictions(null);
         setLiveFlow(null);
+        setTrafficHistory(null);
         setFlowMessage("");
         setError("");
         return;
@@ -653,6 +672,7 @@ export default function App() {
     setRouteSegments(null);
     setSegmentPredictions(null);
     setLiveFlow(null);
+    setTrafficHistory(null);
     setFlowMessage("");
     setLastSegmentIds([]);
 
@@ -709,6 +729,19 @@ export default function App() {
     } catch {
       setFlowMessage("The live traffic service could not be reached.");
     }
+    // Stored readings for these roads. The endpoint accepts at most 15 IDs, so
+    // the card reports the first 15 matched roads; an empty list is a fact
+    // about the collection job, not about traffic.
+    try {
+      const historyResponse = await fetch(
+        `${API_BASE}/api/v1/traffic/history?segment_ids=${segmentIds.slice(0, 15).join(",")}&hours=24`
+      );
+      if (historyResponse.ok) {
+        setTrafficHistory(await historyResponse.json() as TrafficHistoryResponse);
+      }
+    } catch {
+      // The card simply stays hidden if history is unavailable.
+    }
   }
 
   async function runRouteSearch(
@@ -730,6 +763,7 @@ export default function App() {
     setRouteSegments(null);
     setSegmentPredictions(null);
     setLiveFlow(null);
+    setTrafficHistory(null);
     setFlowMessage("");
     // Where this route started, so a live-position update cannot immediately
     // request the same route again.
@@ -1790,6 +1824,40 @@ export default function App() {
           ) : flowMessage ? (
             <p className="empty-state">{flowMessage}</p>
           ) : null}
+          {trafficHistory && trafficHistory.count > 0 && (
+            <div className="road-route">
+              <p className="eyebrow">RECORDED READINGS <span className="demo-tag">LAST 24 H</span></p>
+              <div className="sample-list">
+                {trafficHistory.observations.slice(0, 5).map((row) => (
+                  <div className="sample-row" key={`history-${row.road_segment_id}-${row.observed_at}`}>
+                    <span>
+                      {routeSegments?.segments.find((segment) => segment.road_segment_id === row.road_segment_id)?.road_name ??
+                        `Segment ${row.road_segment_id}`}
+                    </span>
+                    <strong>
+                      {row.average_speed_kmh === null ? "--" : `${Math.round(row.average_speed_kmh)} km/h`}
+                    </strong>
+                    <small>
+                      {row.congestion_level ? row.congestion_level.replace("_", " ") : "band unavailable"} ·{" "}
+                      {new Intl.DateTimeFormat("en-GB", {
+                        timeZone: EAST_AFRICA_TIME_ZONE,
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false
+                      }).format(new Date(row.observed_at))}{" "}
+                      EAT · {row.data_source ?? "provider"}
+                      {row.quality_flag ? ` · ${row.quality_flag.replace("_", " ")}` : ""}
+                    </small>
+                  </div>
+                ))}
+              </div>
+              <p className="map-disclaimer">
+                {trafficHistory.count} stored observation{trafficHistory.count === 1 ? "" : "s"} for the first 15
+                matched roads in the last {trafficHistory.window_hours} hours, written by the TrafficMind collection
+                job. A road with no row was not captured — that is silence, not free flow.
+              </p>
+            </div>
+          )}
           </div>
           <div className="results-group group-forecast">
           {segmentPredictions && segmentPredictions.segments.length > 0 ? (

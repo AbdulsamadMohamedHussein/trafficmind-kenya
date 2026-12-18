@@ -9,16 +9,17 @@ from __future__ import annotations
 import asyncio
 import random
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from sqlalchemy import text
+from sqlalchemy import desc, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.models import TrafficObservation
 from app.database import get_db
 from app.services.tomtom import TomTomFlowError, fetch_segment_flow, tomtom_configured
 
@@ -144,6 +145,51 @@ async def traffic_flow(segment_ids: str, session: Session = Depends(get_db)) -> 
             "observations, not TrafficMind model predictions."
         ),
         "segments": segments,
+    }
+
+
+@router.get("/traffic/history")
+def traffic_history(
+    segment_ids: str,
+    hours: int = 24,
+    limit: int = 200,
+    session: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Stored provider readings for these roads, newest first.
+
+    Only rows captured by the collection job are returned; an empty list means
+    nothing has been captured yet, not that the roads were free-flowing.
+    """
+    ids = _parse_segment_ids(segment_ids)
+    window_hours = max(1, min(hours, 168))
+    row_limit = max(1, min(limit, 1000))
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=window_hours)
+    rows = session.execute(
+        select(TrafficObservation)
+        .where(TrafficObservation.road_segment_id.in_(ids))
+        .where(TrafficObservation.observed_at >= cutoff)
+        .order_by(desc(TrafficObservation.observed_at))
+        .limit(row_limit)
+    ).scalars().all()
+
+    return {
+        "count": len(rows),
+        "window_hours": window_hours,
+        "note": (
+            "Stored provider observations from the TrafficMind collection job. "
+            "Missing rows mean the job did not capture that road in this window."
+        ),
+        "observations": [
+            {
+                "road_segment_id": row.road_segment_id,
+                "observed_at": row.observed_at.isoformat(),
+                "average_speed_kmh": row.average_speed_kmh,
+                "congestion_level": row.congestion_level,
+                "quality_flag": row.quality_flag,
+                "data_source": row.data_source,
+            }
+            for row in rows
+        ],
     }
 
 
