@@ -425,11 +425,21 @@ function saveRecentJourney(journey: JourneyValues): JourneyValues[] {
 }
 
 /**
- * Fuel cost is a transparent static estimate, not live pricing: Kenya pump
- * prices move often, so the assumptions are stated next to the number.
+ * Fuel cost uses EPRA's published maximum retail prices for the current review
+ * cycle, so the price per litre is a real regulated cap rather than a guess.
+ * Consumption stays a stated planning assumption, not a measurement.
  */
 const FUEL_LITRES_PER_100KM = 8;
-const FUEL_PRICE_KES_PER_LITRE = 190;
+const EPRA_PRICE_PERIOD = "15 December 2026 – 14 January 2027";
+const EPRA_FUEL_PRICES: Record<string, { petrol: number; diesel: number }> = {
+  Nairobi: { petrol: 223.96, diesel: 224.76 },
+  Mombasa: { petrol: 220.81, diesel: 221.61 },
+  Kisumu: { petrol: 223.51, diesel: 224.71 },
+  Nakuru: { petrol: 222.73, diesel: 223.93 },
+  Garissa: { petrol: 230.33, diesel: 231.13 },
+  Mandera: { petrol: 244.62, diesel: 245.41 }
+};
+type FuelType = "petrol" | "diesel";
 
 export default function App() {
   const initialJourney = useRef(readJourneyFromUrl());
@@ -452,6 +462,9 @@ export default function App() {
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [directionsCopied, setDirectionsCopied] = useState(false);
+  /** Which EPRA price row the fuel estimate uses. */
+  const [fuelType, setFuelType] = useState<FuelType>("petrol");
+  const [fuelTown, setFuelTown] = useState("Nairobi");
   /** Target arrival clock time ("07:30") used by the arrival planner. */
   const [arrivalTarget, setArrivalTarget] = useState("");
   /** Ticking clock, so leave-by advice and the traffic reading's age stay current. */
@@ -916,6 +929,10 @@ export default function App() {
     .filter((_, index) => index !== selectedRouteIndex)
     .map((option) => option.geometry.coordinates);
   const fastestDuration = route ? Math.min(...route.routes.map((option) => option.duration_s)) : 0;
+
+  // EPRA sets one cap per town and fuel grade; the card shows which row it used.
+  const fuelPricePerLitre = EPRA_FUEL_PRICES[fuelTown]?.[fuelType] ?? EPRA_FUEL_PRICES.Nairobi.petrol;
+  const fuelLitres = selectedRoute ? (selectedRoute.distance_m / 1000) * (FUEL_LITRES_PER_100KM / 100) : 0;
 
   // Only roads the provider actually measured get coloured; the rest stay
   // uncoloured rather than being painted with an assumption.
@@ -1515,15 +1532,32 @@ export default function App() {
               {selectedRoute && (
                 <>
                   <p className="eyebrow">FUEL COST ESTIMATE</p>
-                  <strong>
-                    KES{" "}
-                    {Math.round(
-                      (selectedRoute.distance_m / 1000) * (FUEL_LITRES_PER_100KM / 100) * FUEL_PRICE_KES_PER_LITRE
-                    ).toLocaleString("en-KE")}
-                  </strong>
+                  <div className="fuel-controls">
+                    <label>
+                      <span>Fuel</span>
+                      <select value={fuelType} onChange={(event) => setFuelType(event.target.value as FuelType)}>
+                        <option value="petrol">Petrol</option>
+                        <option value="diesel">Diesel</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>EPRA price for</span>
+                      <select value={fuelTown} onChange={(event) => setFuelTown(event.target.value)}>
+                        {Object.keys(EPRA_FUEL_PRICES).map((town) => (
+                          <option key={town} value={town}>{town}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <strong>KES {Math.round(fuelLitres * fuelPricePerLitre).toLocaleString("en-KE")}</strong>
                   <small>
-                    For {(selectedRoute.distance_m / 1000).toFixed(1)} km, assuming {FUEL_LITRES_PER_100KM} L/100 km
-                    and KES {FUEL_PRICE_KES_PER_LITRE}/L. A fixed planning assumption, not live pump prices.
+                    {fuelLitres.toFixed(1)} L at KSh {fuelPricePerLitre.toFixed(2)}/L for{" "}
+                    {(selectedRoute.distance_m / 1000).toFixed(1)} km, assuming {FUEL_LITRES_PER_100KM} L/100 km.
+                  </small>
+                  <small>
+                    Price is the EPRA maximum retail cap for {fuelTown}, {EPRA_PRICE_PERIOD}; town caps differ
+                    (Mombasa KSh 220.81 petrol, Mandera KSh 244.62). Consumption is a planning assumption,
+                    not your vehicle's measured use.
                   </small>
                 </>
               )}
