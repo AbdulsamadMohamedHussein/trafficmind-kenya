@@ -7,6 +7,7 @@ air quality and a computed sunrise/sunset, never a roadside sensor.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -65,6 +66,37 @@ def parse_daylight(payload: dict[str, Any]) -> dict[str, Any]:
         "sunrise": sunrise,
         "sunset": sunset,
     }
+
+
+def parse_hourly_rain(payload: dict[str, Any], hours: int = 12) -> list[dict[str, Any]]:
+    """Hourly forecast entries, keeping the provider's own probability values."""
+    hourly = payload.get("hourly") or {}
+    times = hourly.get("time") or []
+    probabilities = hourly.get("precipitation_probability") or []
+    amounts = hourly.get("precipitation") or []
+    entries: list[dict[str, Any]] = []
+    for index, timestamp in enumerate(times[:hours]):
+        entries.append(
+            {
+                "time": timestamp,
+                "probability": probabilities[index] if index < len(probabilities) else None,
+                "precipitation_mm": amounts[index] if index < len(amounts) else None,
+            }
+        )
+    if not entries:
+        raise ValueError("The forecast response has no hourly entries.")
+    return entries
+
+
+def upcoming_hours(entries: list[dict[str, Any]], current_stamp: str, hours: int) -> list[dict[str, Any]]:
+    """Drop hours that have already passed, so the strip starts at the next one."""
+    return [entry for entry in entries if entry["time"] >= current_stamp][:hours]
+
+
+def east_africa_hour_stamp(moment: datetime | None = None) -> str:
+    """Current hour in East Africa Time as 2026-12-19T15, matching Open-Meteo stamps."""
+    offset_now = (moment or datetime.now(timezone.utc)) + timedelta(hours=3)
+    return offset_now.strftime("%Y-%m-%dT%H:00")
 
 
 async def _fetch(url: str, params: dict[str, Any], label: str) -> dict[str, Any]:
@@ -133,4 +165,38 @@ async def daylight(
         **times,
         "source": "Open-Meteo",
         "note": "Sunrise and sunset are computed for this location in East Africa Time.",
+    }
+
+
+@router.get("/environment/rain-outlook")
+async def rain_outlook(
+    latitude: float = Query(..., ge=-90, le=90),
+    longitude: float = Query(..., ge=-180, le=180),
+    hours: int = Query(12, ge=1, le=24),
+) -> dict[str, Any]:
+    payload = await _fetch(
+        FORECAST_URL,
+        {
+            "latitude": latitude,
+            "longitude": longitude,
+            "hourly": "precipitation_probability,precipitation",
+            "forecast_days": 2,
+            "timezone": EAST_AFRICA_TIME_ZONE,
+        },
+        "Rain outlook",
+    )
+    try:
+        entries = parse_hourly_rain(payload, 24)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    hours_ahead = upcoming_hours(entries, east_africa_hour_stamp(), hours)
+    if not hours_ahead:
+        raise HTTPException(status_code=502, detail="The forecast has no upcoming hours.")
+    return {
+        "hours": hours_ahead,
+        "source": "Open-Meteo",
+        "note": (
+            "Hourly rain forecast for this location, starting with the current hour. "
+            "Probability is a forecast, not a radar observation of the street."
+        ),
     }

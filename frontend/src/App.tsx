@@ -43,6 +43,11 @@ type DaylightResponse = {
   source: string;
   note: string;
 };
+type RainOutlookResponse = {
+  hours: { time: string; probability: number | null; precipitation_mm: number | null }[];
+  source: string;
+  note: string;
+};
 type RouteWeatherSample = { role: string; latitude: number; longitude: number; current: { temperature_2m?: number; precipitation?: number; wind_speed_10m?: number; relative_humidity_2m?: number; weather_code?: number }; precipitation_probability?: number | null };
 type RouteWeatherResponse = {
   source: string;
@@ -288,6 +293,20 @@ function clockMinutes(value: string): number | null {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
+/** Current hour in Kenyan time as "2026-12-19T15", for filtering forecast rows. */
+function eastAfricaHourStamp(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: EAST_AFRICA_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}T${value("hour")}`;
+}
+
 type LivePosition = { latitude: number; longitude: number };
 
 /** Great-circle distance in kilometres, used to decide when the car has moved far enough. */
@@ -512,6 +531,7 @@ export default function App() {
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [airQuality, setAirQuality] = useState<AirQualityResponse | null>(null);
   const [daylight, setDaylight] = useState<DaylightResponse | null>(null);
+  const [rainOutlook, setRainOutlook] = useState<RainOutlookResponse | null>(null);
   const [routeWeather, setRouteWeather] = useState<RouteWeatherResponse | null>(null);
   const [routeSegments, setRouteSegments] = useState<RouteSegmentsResponse | null>(null);
   const [liveFlow, setLiveFlow] = useState<LiveFlowResponse | null>(null);
@@ -589,6 +609,7 @@ export default function App() {
         setWeather(null);
     setAirQuality(null);
     setDaylight(null);
+    setRainOutlook(null);
         setRouteWeather(null);
         setRouteSegments(null);
         setSegmentPredictions(null);
@@ -697,6 +718,7 @@ export default function App() {
     setWeather(null);
     setAirQuality(null);
     setDaylight(null);
+    setRainOutlook(null);
     setRouteWeather(null);
     setRouteSegments(null);
     setSegmentPredictions(null);
@@ -736,6 +758,12 @@ export default function App() {
       if (daylightResponse.ok) setDaylight(await daylightResponse.json() as DaylightResponse);
     } catch {
       // Without sunset times the warnings card simply omits the daylight line.
+    }
+    try {
+      const rainResponse = await fetch(`${API_BASE}/api/v1/environment/rain-outlook?${destinationQuery}&hours=12`);
+      if (rainResponse.ok) setRainOutlook(await rainResponse.json() as RainOutlookResponse);
+    } catch {
+      // The rain strip stays hidden if the forecast is unreachable.
     }
     if (geometry.length === 0) return;
 
@@ -806,6 +834,7 @@ export default function App() {
     setWeather(null);
     setAirQuality(null);
     setDaylight(null);
+    setRainOutlook(null);
     setRouteWeather(null);
     setRouteSegments(null);
     setSegmentPredictions(null);
@@ -1051,6 +1080,12 @@ export default function App() {
   // EPRA sets one cap per town and fuel grade; the card shows which row it used.
   const fuelPricePerLitre = EPRA_FUEL_PRICES[fuelTown]?.[fuelType] ?? EPRA_FUEL_PRICES.Nairobi.petrol;
   const fuelLitres = selectedRoute ? (selectedRoute.distance_m / 1000) * (FUEL_LITRES_PER_100KM / 100) : 0;
+
+  // Only the hours still ahead, so a forecast fetched a while ago never shows
+  // rain that has already passed.
+  const rainHours = (rainOutlook?.hours ?? [])
+    .filter((hour) => hour.time >= eastAfricaHourStamp())
+    .slice(0, 6);
 
   // Only roads the provider actually measured get coloured; the rest stay
   // uncoloured rather than being painted with an assumption.
@@ -1844,6 +1879,29 @@ export default function App() {
                 {formatNumber(airQuality.pm10, " µg/m³")} · {airQuality.source}
               </small>
               <small>{airQuality.note}</small>
+            </div>
+          )}
+          {rainHours.length > 0 && (
+            <div className="rain-outlook">
+              <p className="eyebrow">RAIN OUTLOOK AT DESTINATION</p>
+              <div className="rain-bars">
+                {rainHours.map((hour) => {
+                  const probability = hour.probability ?? 0;
+                  return (
+                    <div className="rain-hour" key={hour.time}>
+                      <span>{hour.time.slice(11, 16)}</span>
+                      <div className="rain-bar">
+                        <span style={{ height: `${Math.max(4, probability)}%` }} />
+                      </div>
+                      <small>{hour.probability === null ? "--" : `${hour.probability}%`}</small>
+                    </div>
+                  );
+                })}
+              </div>
+              <small className="rain-note">
+                Open-Meteo hourly forecast for the destination, next six hours. Probability is a
+                forecast, not a radar reading of the street.
+              </small>
             </div>
           )}
           </div>
