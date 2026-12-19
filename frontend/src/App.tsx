@@ -128,6 +128,18 @@ type PredictionStatus = {
   available_models?: string[];
 };
 
+type KenyaReadiness = {
+  ready_for_training: boolean;
+  missing: string[];
+  observations: number;
+  roads: number;
+  days: number;
+  hours_of_day: number;
+  thresholds: { observations: number; roads: number; days: number; hours_of_day: number };
+  source: string;
+  note: string;
+};
+
 type SegmentPrediction = {
   horizon_minutes: number;
   predicted_speed_kmh: number;
@@ -597,6 +609,7 @@ export default function App() {
   const [resultsTab, setResultsTab] = useState<"overview" | "roads" | "forecast">("overview");
   const resultsRef = useRef<HTMLElement | null>(null);
   const [predictionStatus, setPredictionStatus] = useState<PredictionStatus | null>(null);
+  const [kenyaReadiness, setKenyaReadiness] = useState<KenyaReadiness | null>(null);
   const [segmentPredictions, setSegmentPredictions] = useState<SegmentPredictionsResponse | null>(null);
   const [selectedModel, setSelectedModel] = useState("gradient-boosting");
   const [lastSegmentIds, setLastSegmentIds] = useState<number[]>([]);
@@ -692,6 +705,14 @@ export default function App() {
         if (data) setPredictionStatus(data as PredictionStatus);
       })
       .catch(() => setPredictionStatus(null));
+
+    // How close the captured Kenyan observations are to being trainable.
+    fetch(`${API_BASE}/api/v1/predictions/kenya-readiness`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (data) setKenyaReadiness(data as KenyaReadiness);
+      })
+      .catch(() => setKenyaReadiness(null));
   }, [selectedModel]);
 
   useEffect(() => {
@@ -2124,6 +2145,22 @@ export default function App() {
           )}
           </div>
           <div className="results-group group-forecast">
+          {kenyaReadiness && (
+            <div className={`kenya-readiness${kenyaReadiness.ready_for_training ? " ready" : ""}`}>
+              <p className="eyebrow">KENYA TRAINING DATA</p>
+              <strong>
+                {kenyaReadiness.observations} readings · {kenyaReadiness.roads} roads ·{" "}
+                {kenyaReadiness.days} day{kenyaReadiness.days === 1 ? "" : "s"} ·{" "}
+                {kenyaReadiness.hours_of_day} hour{kenyaReadiness.hours_of_day === 1 ? "" : "s"} of day
+              </strong>
+              <small>
+                {kenyaReadiness.ready_for_training
+                  ? "Enough captured data to train a Kenya model: run app.jobs.train_kenya_model. The forecasts above stay benchmark-only until then."
+                  : `Not trainable yet — needs ${kenyaReadiness.missing.join(", ")}.`}
+              </small>
+              <small>{kenyaReadiness.source}. {kenyaReadiness.note}</small>
+            </div>
+          )}
           {segmentPredictions && segmentPredictions.segments.length > 0 ? (
             <div className="road-route">
               <div className="predictions-header">

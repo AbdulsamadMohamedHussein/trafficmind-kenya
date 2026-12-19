@@ -15,8 +15,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import RoadSegment
+from app.models import RoadSegment, TrafficObservation
 from app.schemas import SegmentPredictionRequest
+from app.services.kenya_training import ObservationRow, evaluate_readiness
 from app.services.prediction import (
     AVAILABLE_MODELS,
     BenchmarkPredictionService,
@@ -50,6 +51,44 @@ def prediction_status(model: str = "gradient-boosting") -> dict[str, Any]:
     status = _get_service(model).model_status()
     status["available_models"] = list(AVAILABLE_MODELS)
     return status
+
+
+@router.get("/predictions/kenya-readiness")
+def kenya_model_readiness(session: Session = Depends(get_db)) -> dict[str, Any]:
+    """How far the captured Kenyan data is from being trainable.
+
+    Quantity and coverage only: passing these thresholds is a prerequisite for
+    training, not evidence that the resulting model is accurate.
+    """
+    records = session.execute(
+        select(
+            TrafficObservation.observed_at,
+            TrafficObservation.road_segment_id,
+            TrafficObservation.average_speed_kmh,
+            TrafficObservation.congestion_level,
+            RoadSegment.road_class,
+            RoadSegment.speed_limit_kmh,
+        ).join(RoadSegment, RoadSegment.id == TrafficObservation.road_segment_id)
+    ).all()
+    rows = [
+        ObservationRow(
+            observed_at=record.observed_at,
+            road_segment_id=record.road_segment_id,
+            average_speed_kmh=record.average_speed_kmh,
+            congestion_level=record.congestion_level,
+            road_class=record.road_class,
+            speed_limit_kmh=record.speed_limit_kmh,
+        )
+        for record in records
+    ]
+    readiness = evaluate_readiness(rows)
+    readiness["source"] = "TomTom Flow captured into traffic_observations"
+    readiness["note"] = (
+        "Readiness measures quantity and coverage, not accuracy. Training is "
+        "refused until the thresholds are met, and any model trained afterwards "
+        "must report its validation error."
+    )
+    return readiness
 
 
 @router.post("/predictions/for-segments")

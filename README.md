@@ -47,7 +47,7 @@ It is built around one rule: **never present data you do not have as if you had 
 - **Departure planner and time budget.** Leave-by times for the next 3 hours and a calendar deadline are computed in EAT, and a "where the time goes" card splits the router's duration into moving time and measured delay, naming the roads responsible.
 - **Fuel cost at regulated prices.** Litres are a stated 8 L/100 km planning assumption; the price per litre is EPRA's published maximum retail cap for the 15 Dec 2026 – 14 Jan 2027 cycle, selectable by grade and by town (Nairobi 223.96, Mombasa 220.81, Mandera 244.62 for petrol).
 - **Environmental context.** Destination air quality (CAMS-modelled US AQI, PM2.5, PM10) and a six-hour rain outlook, plus a daylight warning when the estimated arrival falls outside today's sunrise and sunset. Each card names its source and says what it is not — modelled or forecast, never a roadside measurement.
-- **Recorded readings.** `app/jobs/collect_traffic_flow.py` samples TomTom Flow for the longest major Nairobi roads and stores time, speed, band, provider and closure flag in `traffic_observations`. The roads tab shows stored readings from the last 24 hours, so the history is visible before any model is trained on it.
+- **Recorded readings, and an honest path to a Kenya model.** `app/jobs/collect_traffic_flow.py` samples TomTom Flow for the longest major Nairobi roads and stores time, speed, band, provider and closure flag in `traffic_observations`. The roads tab shows stored readings from the last 24 hours, and a `KENYA TRAINING DATA` card reports how much has been captured against the training thresholds (500 readings, 20 roads, 7 days, 12 hours of day). `app/jobs/train_kenya_model.py` refuses to train until those are met, and when it does train it records its validation error and provenance in `data/metadata/kenya_model.json`. Until then the forecasts above stay labelled `BENCHMARK DEMO`.
 - **Computer vision that actually runs.** COCO-SSD (Apache-2.0) runs in the browser via TensorFlow.js: upload a photo and it counts cars, motorcycles, buses, trucks and bicycles, drawing boxes and confidences. The image never leaves the device. The panel states that the model is general-purpose, has never been trained on Kenyan roads, and counts one frame — not the road's live flow.
 
 ## How the congestion colours work
@@ -255,6 +255,7 @@ All backend settings are read from the root `.env`. Never commit it — it is gi
 | GET | `/api/v1/environment/rain-outlook?latitude=&longitude=&hours=6` | Hourly rain forecast from the current hour |
 | GET | `/api/v1/places/autocomplete?q=` | Kenya-biased place suggestions |
 | GET | `/api/v1/predictions/status?model=` | Model metadata and whether it is a Kenya model |
+| GET | `/api/v1/predictions/kenya-readiness` | Captured-observation coverage against the training thresholds |
 | POST | `/api/v1/predictions/for-segments?model=` | Benchmark forecasts for a list of segments |
 | GET | `/api/v1/predictions/segments/{segment_id}?model=` | Latest stored prediction batch for one segment |
 | POST | `/api/v1/assistant/ask` | Question answering over Kenyan road-safety documents |
@@ -288,6 +289,18 @@ backend\.venv\Scripts\python.exe -m ml_training.run_stgcn --dataset metr-la --se
 
 Horizons are 5-minute steps (1 = 5 min, 3 = 15 min, 6 = 30 min). Models are compared on identical chronological splits and every learned parameter is fitted on the training window only.
 
+### A Kenyan model, when the data justifies it
+
+The benchmark commands above validate the pipeline. Training on Kenya uses the observations the collector has captured, and refuses to run while they are too thin:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m app.jobs.train_kenya_model --dry-run   # report readiness only
+.\.venv\Scripts\python.exe -m app.jobs.train_kenya_model            # train when ready
+```
+
+Readiness requires **500 readings across 20 roads, 7 days and 12 hours of day**; the dry run prints exactly what is missing. A successful run writes `ml_training/checkpoints/kenya_gradient_boosting.joblib` and a provenance file with the observation window, features, target and validation MAE/RMSE beside a naive mean baseline. At the time of writing the table holds 39 readings from one hour, so the job correctly declines to train and the app continues to serve benchmark demo forecasts, labelled as such.
+
 Outputs: `data/metadata/<dataset>_dataset.json` (provenance), `data/metadata/experiments/*.json` (metrics), `data/metadata/figures/*.png` (charts), `ml_training/checkpoints/*.joblib` (models, git-ignored). Benchmark speeds are recorded in mph and converted to km/h at the API boundary, so every `_kmh` field really is km/h.
 
 ## Database migrations
@@ -317,7 +330,7 @@ Never edit production tables by hand: change `app/models.py`, generate a migrati
 
 ## Roadmap
 
-1. Keep the traffic collector running long enough to train a forecasting model on Kenyan roads, then replace the benchmark demo predictions.
+1. Keep the traffic collector running until the readiness thresholds are met, then train the Kenya model and surface its validation error beside each forecast.
 2. Extend the seeded road network and landmark layers beyond Nairobi (Mombasa, Kisumu, Nakuru, Eldoret).
 3. Cover more route modes: matatu corridors, boda-boda access, school zones.
 4. Replace the general-purpose COCO-SSD detector with a model trained on Kenyan camera angles and vehicle types, once labelled data exists.
