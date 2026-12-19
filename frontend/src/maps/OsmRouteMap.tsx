@@ -6,6 +6,7 @@ import {
   Marker as MapLibreMarker,
   NavigationControl,
   Popup as MapLibrePopup,
+  ScaleControl,
   type ExpressionSpecification,
   type GeoJSONSource
 } from "maplibre-gl";
@@ -74,6 +75,15 @@ const DEFAULT_LANDMARK_CATEGORIES = LANDMARK_CATEGORIES.filter((category) => cat
 
 /** Key-free vector basemap (OpenStreetMap data via OpenFreeMap). */
 const DEFAULT_BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+
+/**
+ * Free terrain elevation tiles (Mapzen/AWS, terrarium encoding) so the 3D view
+ * tilts over real ground instead of a flat sheet. Buildings come from the
+ * basemap's own building layer, which OpenFreeMap exposes as fill-extrusions.
+ */
+const TERRAIN_SOURCE_ID = "terrain-dem";
+const TERRAIN_TILES = ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"];
+const TERRAIN_ATTRIBUTION = "Elevation: Mapzen / AWS Terrain Tiles";
 
 type Props = {
   origin: MapPoint | null;
@@ -193,6 +203,14 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
   // The latest route geometry, so the "Show route" button can re-centre the
   // view even after the user has panned or zoomed somewhere else.
   const routeRef = useRef<[number, number][] | null>(null);
+  // "3d" tilts the camera over real terrain; "2d" is the flat plan view. The
+  // choice survives a basemap switch, which remounts this component.
+  const [viewMode, setViewMode] = useState<"2d" | "3d">(() =>
+    window.localStorage.getItem("trafficmind.viewMode") === "3d" ? "3d" : "2d"
+  );
+  const [flying, setFlying] = useState(false);
+  const flyMarkerRef = useRef<MapLibreMarker | null>(null);
+  const flyFrameRef = useRef<number | null>(null);
   const [activeCategories, setActiveCategories] = useState<LandmarkCategory[]>(DEFAULT_LANDMARK_CATEGORIES);
   const [landmarkCounts, setLandmarkCounts] = useState<Partial<Record<LandmarkCategory, number>>>({});
   const [landmarksLoading, setLandmarksLoading] = useState(false);
@@ -216,6 +234,131 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
     const bounds = new LngLatBounds();
     for (const point of points) bounds.extend(point);
     map.fitBounds(bounds, { padding: 48, duration: 400 });
+  }
+
+  function changeView(mode: "2d" | "3d") {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem("trafficmind.viewMode", mode);
+    } catch {
+      // The toggle still works this session without a persisted preference.
+    }
+  }
+
+  /**
+   * 2D/3D is a camera question, not a data question: the same route, traffic
+   * bands and landmarks are drawn either way. 3D adds real terrain from free
+   * elevation tiles and tilts the camera, with the basemap's own building
+   * extrusions visible once the view is close enough.
+   */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const applyView = () => {
+      if (viewMode === "3d") {
+        if (!map.getSource(TERRAIN_SOURCE_ID)) {
+          map.addSource(TERRAIN_SOURCE_ID, {
+            type: "raster-dem",
+            tiles: TERRAIN_TILES,
+            encoding: "terrarium",
+            tileSize: 256,
+            maxzoom: 15,
+            attribution: TERRAIN_ATTRIBUTION
+          });
+        }
+        map.setTerrain({ source: TERRAIN_SOURCE_ID, exaggeration: 1.3 });
+        map.setMaxPitch(70);
+        map.easeTo({ pitch: 55, bearing: -18, duration: 700 });
+      } else {
+        map.setTerrain(null);
+        map.easeTo({ pitch: 0, bearing: 0, duration: 500 });
+      }
+    };
+
+    if (map.isStyleLoaded()) applyView();
+    else map.once("load", applyView);
+  }, [viewMode]);
+
+  /** Straight-line bearing from one coordinate to the next, for the fly-through. */
+  function bearingBetween(from: [number, number], to: [number, number]): number {
+    const averageLatitude = ((from[1] + to[1]) / 2) * (Math.PI / 180);
+    const east = (to[0] - from[0]) * Math.cos(averageLatitude);
+    const north = to[1] - from[1];
+    return (Math.atan2(east, north) * 180) / Math.PI;
+  }
+
+  function stopFlyThrough() {
+    if (flyFrameRef.current !== null) cancelAnimationFrame(flyFrameRef.current);
+    flyFrameRef.current = null;
+    flyMarkerRef.current?.remove();
+    flyMarkerRef.current = null;
+    setFlying(false);
+  }
+
+  /**
+   * Drive the route in the third person: a marker runs along the geometry at a
+   * steady pace while the camera follows behind it. It animates the route line
+   * that is already on screen, so nothing is claimed about live conditions.
+   */
+  function startFlyThrough() {
+    const map = mapRef.current;
+    const line = routeRef.current;
+    if (!map || !line || line.length < 2) return;
+    if (flying) {
+      stopFlyThrough();
+      return;
+    }
+    if (viewMode !== "3d") changeView("3d");
+    setFlying(true);
+
+    const element = document.createElement("div");
+    element.className = "map-pin map-pin-fly";
+    const marker = new MapLibreMarker({ element, anchor: "center" }).setLngLat(line[0]).addTo(map);
+    flyMarkerRef.current = marker;
+
+    // Cumulative distance makes the marker travel at even speed instead of
+    // rushing through closely spaced vertices.
+    const cumulative: number[] = [0];
+    for (let index = 1; index < line.length; index += 1) {
+      const [previousLon, previousLat] = line[index - 1];
+      const [lon, lat] = line[index];
+      const stepLon = (lon - previousLon) * Math.cos((lat * Math.PI) / 180);
+      cumulative.push(cumulative[index - 1] + Math.hypot(stepLon, lat - previousLat));
+    }
+    const total = cumulative[cumulative.length - 1];
+    if (!(total > 0)) {
+      stopFlyThrough();
+      return;
+    }
+
+    const duration = 10_000;
+    const started = performance.now();
+    let segment = 1;
+
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - started) / duration);
+      const target = progress * total;
+      while (segment < cumulative.length - 1 && cumulative[segment] < target) segment += 1;
+      const previous = line[segment - 1];
+      const next = line[segment] ?? line[line.length - 1];
+      const span = cumulative[segment] - cumulative[segment - 1] || 1;
+      const withinSegment = Math.max(0, Math.min(1, (target - cumulative[segment - 1]) / span));
+      const position: [number, number] = [
+        previous[0] + (next[0] - previous[0]) * withinSegment,
+        previous[1] + (next[1] - previous[1]) * withinSegment
+      ];
+      marker.setLngLat(position);
+      map.setCenter(position);
+      map.setBearing(bearingBetween(previous, next));
+      if (progress < 1) {
+        flyFrameRef.current = requestAnimationFrame(step);
+      } else {
+        stopFlyThrough();
+        fitToRoute();
+      }
+    };
+    flyFrameRef.current = requestAnimationFrame(step);
   }
 
   // Landmarks: one GeoJSON source refetched for whatever the view currently
@@ -426,7 +569,8 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
       pitchWithRotate: false,
       attributionControl: false
     });
-    map.addControl(new NavigationControl({ showCompass: false }), "bottom-right");
+    map.addControl(new NavigationControl({ showCompass: true }), "bottom-right");
+    map.addControl(new ScaleControl({ unit: "metric", maxWidth: 90 }), "bottom-left");
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
@@ -491,6 +635,10 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
 
     return () => {
       observer.disconnect();
+      if (flyFrameRef.current !== null) cancelAnimationFrame(flyFrameRef.current);
+      flyFrameRef.current = null;
+      flyMarkerRef.current?.remove();
+      flyMarkerRef.current = null;
       originMarkerRef.current?.remove();
       destinationMarkerRef.current?.remove();
       positionMarkerRef.current?.remove();
@@ -709,9 +857,32 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
           role="application"
           aria-label="Route map of the selected journey, with live traffic colours where readings exist"
         />
+        <div className="map-view-switch" role="group" aria-label="Map view">
+          <button
+            type="button"
+            aria-pressed={viewMode === "2d"}
+            className={viewMode === "2d" ? "active" : ""}
+            onClick={() => changeView("2d")}
+          >
+            2D
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "3d"}
+            className={viewMode === "3d" ? "active" : ""}
+            onClick={() => changeView("3d")}
+          >
+            3D
+          </button>
+        </div>
         {routeCoordinates && routeCoordinates.length > 1 && (
           <button type="button" className="map-show-route" onClick={fitToRoute}>
             Show route
+          </button>
+        )}
+        {routeCoordinates && routeCoordinates.length > 1 && (
+          <button type="button" className="map-fly-route" onClick={startFlyThrough}>
+            {flying ? "Stop fly-through" : "Fly the route"}
           </button>
         )}
       </div>

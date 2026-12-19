@@ -139,9 +139,16 @@ button:disabled { opacity: .6; cursor: wait; }
 /* Re-center control, styled like the basemap's own white buttons. */
 .map-show-route { position: absolute; top: 12px; left: 12px; z-index: 3; padding: 9px 14px; border-radius: 8px; background: rgba(255, 255, 255, .96); color: #155e48; border: 1px solid rgba(60, 64, 67, .18); box-shadow: 0 1px 4px rgba(60, 64, 67, .3); font-size: 12px; font-weight: 700; }
 .map-show-route:hover { color: #0d4a38; }
+/* 2D/3D switch and the fly-through control sit on the canvas itself. */
+.map-view-switch { position: absolute; top: 12px; right: 12px; z-index: 3; display: inline-flex; gap: 4px; padding: 3px; border-radius: 9px; background: rgba(255, 255, 255, .96); box-shadow: 0 1px 4px rgba(60, 64, 67, .3); }
+.map-view-switch button { width: auto; padding: 6px 11px; border-radius: 7px; font-size: 11px; font-weight: 800; background: transparent; color: #3c4043; border: 0; }
+.map-view-switch button.active { background: #155e48; color: #ffffff; }
+.map-fly-route { position: absolute; top: 52px; left: 12px; z-index: 3; padding: 9px 14px; border-radius: 8px; background: rgba(21, 94, 72, .96); color: #ffffff; border: 1px solid rgba(60, 64, 67, .18); box-shadow: 0 1px 4px rgba(60, 64, 67, .3); font-size: 12px; font-weight: 700; }
+.map-fly-route:hover { background: #0d4a38; }
 .map-pin { background: none; border: 0; }
 .map-pin svg { display: block; filter: drop-shadow(0 1px 2px rgba(60, 64, 67, .35)); }
 .map-pin-live { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #ffffff; box-shadow: 0 0 0 1px rgba(60, 64, 67, .3); }
+.map-pin-fly { width: 20px; height: 20px; border-radius: 50%; background: #5145e6; border: 3px solid #ffffff; box-shadow: 0 0 0 6px rgba(81, 69, 230, .25); }
 .maplibregl-ctrl-attrib { font-size: 10px; }
 .traffic-toggle { position: absolute; top: 12px; right: 12px; z-index: 2; padding: 8px 12px; font-size: 11px; font-weight: 700; color: #8cd9c2; background: rgba(8, 24, 36, .92); border: 1px solid #25516a; border-radius: 8px; }
 .map-fallback, .map-setup { flex: 1; min-height: 340px; border: 1px dashed #2b5266; border-radius: 12px; padding: 22px; background: #0a1d2a; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
