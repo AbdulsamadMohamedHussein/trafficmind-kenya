@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="pytest" src="https://img.shields.io/badge/pytest-74%20passing-20c99a">
+  <img alt="pytest" src="https://img.shields.io/badge/pytest-130%20passing-20c99a">
   <img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-20c99a">
   <img alt="Live traffic" src="https://img.shields.io/badge/live%20traffic-TomTom-ef4444">
   <img alt="Road data" src="https://img.shields.io/badge/road%20data-OpenStreetMap%20ODbL-7ebc6f?logo=openstreetmap&logoColor=white">
@@ -22,7 +22,7 @@
 
 <p align="center"><em>See the road ahead — with Kenyan roads, and honest data.</em></p>
 
-TrafficMind AI is a full-stack mobility pilot for Kenya. You enter a start and a destination, and it draws the driving route on an OpenStreetMap view, colours the roads by how busy they are right now, samples the weather along the way, and tells you at what time you would arrive in East Africa Time.
+TrafficMind AI is a full-stack mobility pilot for Kenya. You enter a start and a destination, and it draws the driving route on an OpenStreetMap view — flat or tilted over real terrain — colours the roads by how busy they are right now, shows police stations, hospitals, schools, government offices, embassies, airports, bus stops and shopping places around you, samples the weather and air quality along the way, and tells you at what time you would arrive in East Africa Time.
 
 It is built around one rule: **never present data you do not have as if you had it.** Where a number is live it says so and names the provider; where a number is a research benchmark it is labelled as one, in the API and on the screen.
 
@@ -40,6 +40,14 @@ It is built around one rule: **never present data you do not have as if you had 
 - **Grounded assistant.** Retrieval-augmented answers over local Kenyan road-safety documents, with the source list shown.
 - **No blank panels.** While a request is in flight the affected sections show skeletons instead of empty boxes or `--` tiles, and when a provider genuinely has nothing to say the page says so in plain language — "No OpenStreetMap road segments matched this route", "Weather could not be loaded for this journey", or the exact reason live colours are unavailable.
 - **Shareable journeys.** Every successful search is written to the URL as `?from=…&to=…`, so opening the link re-runs that journey and the back button steps between earlier trips. A `Copy journey link` button copies the current URL; no state lives only in memory.
+- **Flat or 3D map.** A 2D/3D switch tilts the camera over real terrain from free Mapzen/AWS elevation tiles, with the basemap's building extrusions appearing at street zoom. A `Fly the route` button runs a marker along the chosen line for ten seconds while the camera follows. Terrain is camera-only: the route, traffic bands and landmark dots are the same data in both views.
+- **Places that matter on Kenyan roads.** Eight switchable landmark layers — police, hospitals, schools, government offices, embassies, airports, bus stops and shopping — drawn from **4,082 OpenStreetMap places** seeded into PostGIS. Each layer shows how many are in the current view, clicking a dot opens its name and category, and a nearest list re-centres the map. Counts are per view; `0` means OpenStreetMap has nothing mapped there, not that the layer failed.
+- **Along your route, and take it with you.** The four closest police stations, hospitals and embassies within 800 m of the chosen line are listed with their offset, and the journey can be exported: an `.ics` calendar entry (leaving now, router estimate as the end) and the route geometry as `.gpx`. Neither export claims to contain live traffic.
+- **Departure planner and time budget.** Leave-by times for the next 3 hours and a calendar deadline are computed in EAT, and a "where the time goes" card splits the router's duration into moving time and measured delay, naming the roads responsible.
+- **Fuel cost at regulated prices.** Litres are a stated 8 L/100 km planning assumption; the price per litre is EPRA's published maximum retail cap for the 15 Dec 2026 – 14 Jan 2027 cycle, selectable by grade and by town (Nairobi 223.96, Mombasa 220.81, Mandera 244.62 for petrol).
+- **Environmental context.** Destination air quality (CAMS-modelled US AQI, PM2.5, PM10) and a six-hour rain outlook, plus a daylight warning when the estimated arrival falls outside today's sunrise and sunset. Each card names its source and says what it is not — modelled or forecast, never a roadside measurement.
+- **Recorded readings.** `app/jobs/collect_traffic_flow.py` samples TomTom Flow for the longest major Nairobi roads and stores time, speed, band, provider and closure flag in `traffic_observations`. The roads tab shows stored readings from the last 24 hours, so the history is visible before any model is trained on it.
+- **Computer vision that actually runs.** COCO-SSD (Apache-2.0) runs in the browser via TensorFlow.js: upload a photo and it counts cars, motorcycles, buses, trucks and bicycles, drawing boxes and confidences. The image never leaves the device. The panel states that the model is general-purpose, has never been trained on Kenyan roads, and counts one frame — not the road's live flow.
 
 ## How the congestion colours work
 
@@ -73,32 +81,40 @@ A free TomTom developer tier covers roughly 2,500 flow requests per day; one jou
 | Layer | Source | Status |
 | --- | --- | --- |
 | Map tiles, road geometry | OpenStreetMap contributors, ODbL 1.0 | Real data |
+| Terrain and 3D buildings | Mapzen/AWS elevation tiles; OpenFreeMap basemap | Real data |
 | Live congestion bands | TomTom Flow Segment Data | Real observations, requires a key |
+| Recorded congestion history | TomTom Flow, captured by `app.jobs.collect_traffic_flow` | Real observations, only while the collector runs |
 | Weather now and along the route | Open-Meteo | Real data (spatial grid, not per lane) |
+| Air quality | Open-Meteo CAMS model | Modelled, **not** a roadside sensor |
+| Sunrise, sunset, hourly rain | Open-Meteo | Computed or forecast, not observed |
+| Fuel prices | EPRA regulated maximum retail caps, 15 Dec 2026 – 14 Jan 2027 | Real regulated prices; litres are a planning assumption |
+| Landmarks (police, hospitals, schools, …) | OpenStreetMap via Overpass, seeded into PostGIS | Real mapped places, not a live service status |
 | Address search, geocoding | Photon (OpenStreetMap) and Nominatim | Real data |
 | Driving routes | OSRM demonstration server, or Google Routes API if a key is set | Provider estimates, traffic-aware only with Google |
 | Arrival clock time | Computed from the route duration in `Africa/Nairobi` | Arithmetic on a provider estimate |
 | Speed forecasts | Gradient boosting, LSTM, STGCN trained on METR-LA / PEMS-BAY | Benchmark demo, **not** Kenyan predictions |
-| Kenyan historical traffic observations | — | None ingested; the `traffic_observations` table is empty |
-| Computer vision | — | Scaffold only, no datasets yet |
+| Kenyan historical traffic observations | — | Captured by the collector; no trained Kenyan model yet |
+| Computer vision | COCO-SSD in the browser (TensorFlow.js) | Working detector, general-purpose model, not Kenya-trained |
 
 The benchmark datasets are United States freeway data published under CC BY 4.0 on Zenodo (doi 10.5281/zenodo.5146275). They validate the pipeline; they are never reported as Kenyan traffic.
 
 ## Architecture
 
 ```
-Browser — React 18 + TypeScript + Leaflet (OpenStreetMap tiles)
+Browser — React 18 + TypeScript + MapLibre GL JS (OpenFreeMap vector tiles)
    │  fetch /api/v1/...
    ▼
 FastAPI app (backend/app)
    ├─ journeys     routing + road matching     → Nominatim, OSRM or Google Routes, PostGIS
-   ├─ traffic      live congestion colours     → TomTom Flow Segment Data
+   ├─ traffic      live colours + history      → TomTom Flow Segment Data, traffic_observations
    ├─ weather      now and along the route     → Open-Meteo
+   ├─ environment  air quality, daylight, rain → Open-Meteo (CAMS forecast)
+   ├─ landmarks    police, hospitals, schools… → PostGIS places (seeded from OSM)
    ├─ places       Kenya-biased autocomplete   → Photon
    ├─ predictions  benchmark speed forecasts   → scikit-learn, PyTorch, stored batches
    └─ assistant    document question answering → pgvector retrieval (+ optional LLM)
    ▼
-PostgreSQL 15 + PostGIS  (road_segments, traffic_observations, weather_observations,
+PostgreSQL 15 + PostGIS  (road_segments, places, traffic_observations, weather_observations,
                           traffic_predictions, knowledge_documents)
 ```
 
@@ -106,26 +122,29 @@ PostgreSQL 15 + PostGIS  (road_segments, traffic_observations, weather_observati
 
 | Layer | Choice |
 | --- | --- |
-| Frontend | React 18.3, TypeScript 5.7, Vite 6, Leaflet 1.9 |
+| Frontend | React 18.3, TypeScript 5.7, Vite 6, MapLibre GL JS 5 |
+| Browser ML | TensorFlow.js with COCO-SSD (object detection) |
 | Backend | Python 3.11, FastAPI 0.115, Pydantic 2, HTTPX |
 | Data | PostgreSQL 15 + PostGIS (host port 5434), SQLAlchemy 2, Alembic, pgvector |
 | Machine learning | scikit-learn, XGBoost, PyTorch (LSTM, STGCN) |
 | Live traffic | TomTom Flow Segment Data |
-| Weather | Open-Meteo |
+| Weather and environment | Open-Meteo, Open-Meteo Air Quality (CAMS) |
+| Terrain and basemap | Mapzen/AWS terrain tiles, OpenFreeMap |
 | Infrastructure | Docker Compose, Redis |
 
 ## Repository layout
 
 ```
 backend/
-  app/api/          FastAPI routers (journeys, traffic, weather, places, predictions, assistant, status)
+  app/api/          FastAPI routers (journeys, traffic, weather, environment, landmarks,
+                    places, predictions, assistant, status)
   app/services/     provider clients and domain logic (tomtom, google_routes, road_matching, ...)
-  app/jobs/         seeding and batch jobs (OSM road segments)
+  app/jobs/         seeding and batch jobs (OSM road segments, OSM places, traffic capture)
   alembic/          schema migrations
   tests/            pytest suite
 frontend/
   src/App.tsx       dashboard, journey flow and data wiring
-  src/maps/         Leaflet map component
+  src/maps/         MapLibre map (2D/3D, traffic bands, landmarks, fly-through)
   src/components/   place autocomplete
 docs/banner.svg     README banner
 data/               download cache, processed data, figures (raw data is git-ignored)
@@ -181,7 +200,21 @@ cd backend
 .\.venv\Scripts\python.exe -m app.jobs.seed_road_segments
 ```
 
-The Overpass response is cached in `data/raw/osm/nairobi_roads.json`; re-runs skip ways already stored by OpenStreetMap id, and `--refresh` re-downloads.
+Seed the landmark layers used by the map (police, hospitals, schools, government, embassies, airports, bus stops, shopping):
+
+```powershell
+.\.venv\Scripts\python.exe -m app.jobs.seed_places --bbox=-1.45,36.65,-1.16,37.05
+```
+
+The Overpass responses are cached in `data/raw/osm/`; re-runs skip ways and places already stored, and `--refresh` re-downloads.
+
+Capture traffic history (needs `TOMTOM_API_KEY`):
+
+```powershell
+.\.venv\Scripts\python.exe -m app.jobs.collect_traffic_flow --limit 40 --loop-minutes 15
+```
+
+Forty roads per pass, roughly 96 passes a day — check the provider quota before shortening the interval. Without `--loop-minutes` the job runs once and exits, which is what a Task Scheduler entry should call.
 
 Then copy `.env.example` to `.env` in the root and fill in what you need (see below).
 
@@ -213,6 +246,12 @@ All backend settings are read from the root `.env`. Never commit it — it is gi
 | POST | `/api/v1/routes/segments` | Match route geometry to stored road segments, with geometry |
 | GET | `/api/v1/traffic/status` | Whether a live flow provider is configured |
 | GET | `/api/v1/traffic/flow?segment_ids=1,2,3` | Live speeds and congestion bands for up to 15 segments |
+| GET | `/api/v1/traffic/history?segment_ids=…&hours=24` | Stored flow readings captured by the collector |
+| GET | `/api/v1/landmarks/categories` | The eight landmark categories |
+| GET | `/api/v1/landmarks?south=&west=&north=&east=&categories=` | Places in a bounding box, limit per category |
+| GET | `/api/v1/environment/air-quality?latitude=&longitude=` | CAMS air quality at a point |
+| GET | `/api/v1/environment/daylight?latitude=&longitude=` | Today's sunrise and sunset in EAT |
+| GET | `/api/v1/environment/rain-outlook?latitude=&longitude=&hours=6` | Hourly rain forecast from the current hour |
 | GET | `/api/v1/places/autocomplete?q=` | Kenya-biased place suggestions |
 | GET | `/api/v1/predictions/status?model=` | Model metadata and whether it is a Kenya model |
 | POST | `/api/v1/predictions/for-segments?model=` | Benchmark forecasts for a list of segments |
@@ -226,7 +265,7 @@ All backend settings are read from the root `.env`. Never commit it — it is gi
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m pytest -q          # 74 passing at the time of writing
+.\.venv\Scripts\python.exe -m pytest -q          # 130 passing at the time of writing
 .\.venv\Scripts\python.exe -m alembic check      # schema matches the models
 
 cd ..\frontend
@@ -266,18 +305,23 @@ Never edit production tables by hand: change `app/models.py`, generate a migrati
 
 - **OpenStreetMap** — map tiles, road geometry and place data, © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright). Attribution is shown in the UI and required on any reuse.
 - **TomTom** — live flow speeds via Flow Segment Data; live readings carry the provider credit.
-- **Open-Meteo** — weather observations and forecasts, CC BY 4.0.
+- **Open-Meteo** — weather observations and forecasts, plus CAMS air quality, sunrise/sunset and hourly rain, CC BY 4.0.
+- **Mapzen / AWS Terrain Tiles** — elevation data behind the 3D view, free and open.
+- **OpenFreeMap** — key-free vector basemap styles derived from OpenStreetMap data.
+- **EPRA** — regulated maximum retail fuel prices; the figure shown is the published cap for the named period, typed into the source, not scraped live.
+- **COCO-SSD (TensorFlow.js)** — Apache-2.0 object detector run locally in the browser.
 - **Photon and Nominatim** — address search and geocoding; both are public services with usage policies, so requests are polite and biased to Kenya. Journey searches try Nominatim first, fall back to Photon when it is busy or rate limiting, and cache each resolved place for ten minutes, so one throttled provider cannot stop a journey.
 - **OSRM demonstration server** — suitable for light development use only; set `GOOGLE_MAPS_API_KEY` or host your own instance before relying on it.
 - **METR-LA / PEMS-BAY** — research benchmarks, CC BY 4.0, doi 10.5281/zenodo.5146275.
 
 ## Roadmap
 
-1. Ingest Kenyan traffic observations so forecasting can be trained on Kenya rather than on a benchmark.
-2. Extend the seeded road network beyond Nairobi (Mombasa, Kisumu, Nakuru, Eldoret).
+1. Keep the traffic collector running long enough to train a forecasting model on Kenyan roads, then replace the benchmark demo predictions.
+2. Extend the seeded road network and landmark layers beyond Nairobi (Mombasa, Kisumu, Nakuru, Eldoret).
 3. Cover more route modes: matatu corridors, boda-boda access, school zones.
-4. Computer vision on Kenyan camera feeds, once labelled datasets exist.
-5. Hardening for deployment: secrets management, rate limiting, background jobs, caching.
+4. Replace the general-purpose COCO-SSD detector with a model trained on Kenyan camera angles and vehicle types, once labelled data exists.
+5. Hardening for deployment: secrets management, rate limiting, background job scheduling, caching.
+6. Publish the current EPRA cycle automatically instead of the price table being updated by hand.
 
 ## Principles
 

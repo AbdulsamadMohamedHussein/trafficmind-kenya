@@ -485,8 +485,7 @@ function readRecentJourneys(): JourneyValues[] {
 }
 
 /** Newest first, duplicates collapsed; storage failure just means no history. */
-function saveRecentJourney(journey: JourneyValues): JourneyValues[] {
-  const next = [
+function saveRecentJourney(journey: JourneyValues): JourneyValues[] {  const next = [
     journey,
     ...readRecentJourneys().filter(
       (item) =>
@@ -499,6 +498,31 @@ function saveRecentJourney(journey: JourneyValues): JourneyValues[] {
     window.localStorage.setItem(RECENT_JOURNEYS_KEY, JSON.stringify(next));
   } catch {
     // Private browsing or a full quota: the session still works without history.
+  }
+  return next;
+}
+
+/** Two fixed shortcuts, so a daily commute is one click instead of two searches. */
+type SavedPlaces = { home?: JourneyValues; work?: JourneyValues };
+const SAVED_PLACES_KEY = "trafficmind.savedPlaces";
+
+function readSavedPlaces(): SavedPlaces {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(SAVED_PLACES_KEY) ?? "{}") as SavedPlaces;
+    if (!parsed || typeof parsed !== "object") return {};
+    const keep = (value?: JourneyValues) =>
+      value?.origin && value?.destination ? value : undefined;
+    return { home: keep(parsed.home), work: keep(parsed.work) };
+  } catch {
+    return {};
+  }
+}
+
+function writeSavedPlaces(next: SavedPlaces): SavedPlaces {
+  try {
+    window.localStorage.setItem(SAVED_PLACES_KEY, JSON.stringify(next));
+  } catch {
+    // Storage failure only costs the shortcut, not the trip.
   }
   return next;
 }
@@ -555,6 +579,7 @@ export default function App() {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [flowRefreshing, setFlowRefreshing] = useState(false);
   const [recentJourneys, setRecentJourneys] = useState<JourneyValues[]>(readRecentJourneys);
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlaces>(readSavedPlaces);
   /** Which of the key-free basemap styles the map is drawn with. */
   const [mapStyle, setMapStyle] = useState<"liberty" | "bright" | "positron">(() => {
     const saved = window.localStorage.getItem("trafficmind.mapStyle");
@@ -951,6 +976,25 @@ export default function App() {
   function clearRecentJourneys() {
     window.localStorage.removeItem(RECENT_JOURNEYS_KEY);
     setRecentJourneys([]);
+  }
+
+  function savePlace(slot: "home" | "work") {
+    const journey: JourneyValues = {
+      origin: origin.trim(),
+      destination: destination.trim(),
+      stops: stops.map((stop) => stop.trim()).filter(Boolean)
+    };
+    if (!journey.origin || !journey.destination) {
+      setError("Enter a start and a destination before saving a shortcut.");
+      return;
+    }
+    setSavedPlaces(writeSavedPlaces({ ...savedPlaces, [slot]: journey }));
+  }
+
+  function removePlace(slot: "home" | "work") {
+    const next = { ...savedPlaces };
+    delete next[slot];
+    setSavedPlaces(writeSavedPlaces(next));
   }
 
   function changeMapStyle(style: "liberty" | "bright" | "positron") {
@@ -1394,6 +1438,47 @@ export default function App() {
               <small>Kept in this browser only — nothing is uploaded.</small>
             </div>
           )}
+          <div className="saved-places">
+            <p className="eyebrow">HOME &amp; WORK</p>
+            <div className="saved-list">
+              {(["home", "work"] as const).map((slot) => {
+                const saved = savedPlaces[slot];
+                const label = slot === "home" ? "Home" : "Work";
+                if (!saved) {
+                  return (
+                    <button type="button" className="saved-empty" key={slot} onClick={() => savePlace(slot)}>
+                      Save this trip as {label}
+                    </button>
+                  );
+                }
+                return (
+                  <span className="saved-item" key={slot}>
+                    <button
+                      type="button"
+                      className="saved-load"
+                      onClick={() => void runRecentJourney(saved)}
+                      title={`${saved.origin} → ${saved.destination}`}
+                    >
+                      {label}
+                      <small>{saved.origin} → {saved.destination}</small>
+                    </button>
+                    <button type="button" className="saved-set" onClick={() => savePlace(slot)}>
+                      Set
+                    </button>
+                    <button
+                      type="button"
+                      className="saved-remove"
+                      onClick={() => removePlace(slot)}
+                      aria-label={`Remove ${label} shortcut`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+            <small>Saved in this browser only.</small>
+          </div>
           {error && <div className="error-message">{error}</div>}
           <div className="live-position">
             <button type="button" className="secondary" onClick={toggleTracking}>
