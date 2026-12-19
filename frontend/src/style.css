@@ -41,6 +41,14 @@ h2 { font-size: 20px; margin-bottom: 10px; }
 .fuel-controls { display: flex; flex-wrap: wrap; gap: 10px; }
 .fuel-controls label { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: #9eb6c4; }
 .fuel-controls select { width: auto; padding: 5px 8px; font-size: 11px; background: #0a1d2a; color: #d8e6ee; border: 1px solid #2b5266; border-radius: 7px; }
+/* Modelled air quality, banded with the same greens/ambers/reds as traffic. */
+.air-quality { display: grid; gap: 5px; margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: #0a1d2a; border: 1px solid #1d394c; border-left: 3px solid #6a8ea0; }
+.air-quality.aqi-good { border-left-color: #22c55e; }
+.air-quality.aqi-moderate { border-left-color: #f59e0b; }
+.air-quality.aqi-unhealthy-sensitive { border-left-color: #f97316; }
+.air-quality.aqi-unhealthy, .air-quality.aqi-very-unhealthy, .air-quality.aqi-hazardous { border-left-color: #ef4444; }
+.air-quality strong { font-size: 16px; color: #eff8fa; }
+.air-quality small { color: #9db9c4; font-size: 10.5px; line-height: 1.5; }
 .route-essentials { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: #0a1d2a; border: 1px solid #1d394c; }
 .essentials-list { display: grid; gap: 8px; margin-top: 8px; }
 .essential-row { display: grid; gap: 2px; }

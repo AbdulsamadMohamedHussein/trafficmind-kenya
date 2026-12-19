@@ -27,6 +27,22 @@ type RouteStep = { name: string; maneuver: string; modifier?: string | null; dis
 type RouteOption = { name?: string; distance_m: number; duration_s: number; geometry: { type: "LineString"; coordinates: [number, number][] }; steps?: RouteStep[] };
 type RouteResponse = { provider?: "google" | "osrm"; origin: Place; destination: Place; routes: RouteOption[]; source: string; traffic_note: string };
 type WeatherResponse = { current?: { temperature_2m?: number; precipitation?: number; wind_speed_10m?: number; relative_humidity_2m?: number; weather_code?: number }; source: string };
+type AirQualityResponse = {
+  observed_at: string;
+  us_aqi: number | null;
+  band: string;
+  pm2_5: number | null;
+  pm10: number | null;
+  source: string;
+  note: string;
+};
+type DaylightResponse = {
+  date: string | null;
+  sunrise: string;
+  sunset: string;
+  source: string;
+  note: string;
+};
 type RouteWeatherSample = { role: string; latitude: number; longitude: number; current: { temperature_2m?: number; precipitation?: number; wind_speed_10m?: number; relative_humidity_2m?: number; weather_code?: number }; precipitation_probability?: number | null };
 type RouteWeatherResponse = {
   source: string;
@@ -265,6 +281,13 @@ function clockLabel(minutes: number): string {
   return `${String(Math.floor(normalised / 60)).padStart(2, "0")}:${String(normalised % 60).padStart(2, "0")}`;
 }
 
+/** Minutes since midnight parsed from an ISO stamp such as 2026-12-19T18:41. */
+function clockMinutes(value: string): number | null {
+  const match = /T(\d{2}):(\d{2})/.exec(value);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
 type LivePosition = { latitude: number; longitude: number };
 
 /** Great-circle distance in kilometres, used to decide when the car has moved far enough. */
@@ -487,6 +510,8 @@ export default function App() {
   const [stops, setStops] = useState<string[]>(initialJourney.current?.stops ?? []);
   const [route, setRoute] = useState<RouteResponse | null>(null);
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
+  const [airQuality, setAirQuality] = useState<AirQualityResponse | null>(null);
+  const [daylight, setDaylight] = useState<DaylightResponse | null>(null);
   const [routeWeather, setRouteWeather] = useState<RouteWeatherResponse | null>(null);
   const [routeSegments, setRouteSegments] = useState<RouteSegmentsResponse | null>(null);
   const [liveFlow, setLiveFlow] = useState<LiveFlowResponse | null>(null);
@@ -562,6 +587,8 @@ export default function App() {
         setDestination("Westlands, Nairobi");
         setRoute(null);
         setWeather(null);
+    setAirQuality(null);
+    setDaylight(null);
         setRouteWeather(null);
         setRouteSegments(null);
         setSegmentPredictions(null);
@@ -668,6 +695,8 @@ export default function App() {
     const geometry = data.routes[index]?.geometry.coordinates ?? [];
     // The previous choice's data must not linger while the new one loads.
     setWeather(null);
+    setAirQuality(null);
+    setDaylight(null);
     setRouteWeather(null);
     setRouteSegments(null);
     setSegmentPredictions(null);
@@ -691,6 +720,22 @@ export default function App() {
     if (!routeWeatherLoaded) {
       const weatherResponse = await fetch(`${API_BASE}/api/v1/weather?latitude=${data.origin.latitude}&longitude=${data.origin.longitude}`);
       if (weatherResponse.ok) setWeather(await weatherResponse.json() as WeatherResponse);
+    }
+
+    // Air quality and daylight at the destination, both from Open-Meteo. Each
+    // is caught on its own, so one outage never hides the other.
+    const destinationQuery = `latitude=${data.destination.latitude}&longitude=${data.destination.longitude}`;
+    try {
+      const airResponse = await fetch(`${API_BASE}/api/v1/environment/air-quality?${destinationQuery}`);
+      if (airResponse.ok) setAirQuality(await airResponse.json() as AirQualityResponse);
+    } catch {
+      // The card simply stays hidden.
+    }
+    try {
+      const daylightResponse = await fetch(`${API_BASE}/api/v1/environment/daylight?${destinationQuery}`);
+      if (daylightResponse.ok) setDaylight(await daylightResponse.json() as DaylightResponse);
+    } catch {
+      // Without sunset times the warnings card simply omits the daylight line.
     }
     if (geometry.length === 0) return;
 
@@ -759,6 +804,8 @@ export default function App() {
     setError("");
     setRoute(null);
     setWeather(null);
+    setAirQuality(null);
+    setDaylight(null);
     setRouteWeather(null);
     setRouteSegments(null);
     setSegmentPredictions(null);
@@ -1147,6 +1194,22 @@ export default function App() {
         text: `Heavy traffic on ${bandCounts.heavy} of ${flowSegments.length} measured roads — allow extra time.`,
         severe: false
       });
+    }
+    // Daylight is the destination's computed sunrise/sunset for today, compared
+    // with the estimated arrival clock time in EAT.
+    if (selectedRoute && daylight) {
+      const sunriseMinutes = clockMinutes(daylight.sunrise);
+      const sunsetMinutes = clockMinutes(daylight.sunset);
+      if (sunriseMinutes !== null && sunsetMinutes !== null) {
+        const arrivalMinutes = eatMinutesOfDay(new Date(Date.now() + selectedRoute.duration_s * 1000));
+        if (arrivalMinutes >= sunsetMinutes || arrivalMinutes < sunriseMinutes) {
+          warnings.push({
+            key: "dark",
+            text: `You would arrive around ${arrivalTimeLabel(selectedRoute.duration_s)} EAT, outside daylight (sunrise ${daylight.sunrise.slice(11, 16)}, sunset ${daylight.sunset.slice(11, 16)}).`,
+            severe: false
+          });
+        }
+      }
     }
     return warnings;
   })();
@@ -1768,6 +1831,19 @@ export default function App() {
                 ))}
               </div>
               <p className="map-disclaimer">Sampled with Open-Meteo at {routeWeather.sample_count} evenly spaced points along the route geometry.</p>
+            </div>
+          )}
+          {airQuality && (
+            <div className={`air-quality aqi-${airQuality.band}`}>
+              <p className="eyebrow">AIR QUALITY AT DESTINATION</p>
+              <strong>
+                {airQuality.us_aqi ?? "--"} US AQI · {airQuality.band.replace("-", " ")}
+              </strong>
+              <small>
+                PM2.5 {formatNumber(airQuality.pm2_5, " µg/m³")} · PM10{" "}
+                {formatNumber(airQuality.pm10, " µg/m³")} · {airQuality.source}
+              </small>
+              <small>{airQuality.note}</small>
             </div>
           )}
           </div>
