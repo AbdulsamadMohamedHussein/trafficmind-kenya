@@ -266,6 +266,13 @@ function arrivalTimeLabel(durationSeconds: number): string {
   return clockLabel(eatMinutesOfDay(arrival));
 }
 
+/** Clock time in EAT from a provider timestamp, falling back to now if unparseable. */
+function eatClock(stamp?: string | null): string {
+  const parsed = stamp ? new Date(stamp) : new Date();
+  const date = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return clockLabel(eatMinutesOfDay(date));
+}
+
 /** Minutes since midnight in Kenyan time, used by the arrival planner. */
 function eatMinutesOfDay(date: Date): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -569,6 +576,7 @@ export default function App() {
   >([]);
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [summaryCopied, setSummaryCopied] = useState(false);
   const [directionsCopied, setDirectionsCopied] = useState(false);
   /** Which EPRA price row the fuel estimate uses. */
   const [fuelType, setFuelType] = useState<FuelType>("petrol");
@@ -960,6 +968,38 @@ export default function App() {
       }
     }
     await copyJourneyLink();
+  }
+
+  /**
+   * A plain-text snapshot for WhatsApp or SMS: route, estimate, live bands,
+   * air quality, fuel and the link, with the same honesty as the screen.
+   */
+  async function copyJourneySummary() {
+    if (!route || !selectedRoute) return;
+    const minutes = Math.round(selectedRoute.duration_s / 60);
+    const trafficLine =
+      flowSegments.length > 0
+        ? `Live traffic: ${bandCounts.heavy} heavy, ${bandCounts.moderate} busy, ${bandCounts.light + bandCounts.free_flow} flowing of ${flowSegments.length} measured roads (TomTom, ${eatClock(liveFlow?.observed_at)} EAT)`
+        : "Live traffic: not available for this journey";
+    const lines = [
+      `TrafficMind Kenya — ${route.origin.name} → ${route.destination.name}`,
+      `Route: ${(selectedRoute.distance_m / 1000).toFixed(1)} km, about ${minutes} min (router estimate)`,
+      `Arrive about ${arrivalTimeLabel(selectedRoute.duration_s)} EAT if you leave now`,
+      trafficLine,
+      airQuality
+        ? `Air quality at destination: US AQI ${airQuality.us_aqi ?? "--"} (${airQuality.band}), modelled by CAMS`
+        : "",
+      `Fuel: about ${fuelLitres.toFixed(2)} L · KES ${Math.round(fuelLitres * fuelPricePerLitre)} (${fuelType}, ${fuelTown}, EPRA cap ${fuelPricePerLitre.toFixed(2)}/L)`,
+      `Link: ${window.location.href}`,
+      "Bands are live readings; places come from OpenStreetMap. Duration is a router estimate and can change."
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setSummaryCopied(true);
+      window.setTimeout(() => setSummaryCopied(false), 2500);
+    } catch {
+      setError("The browser blocked clipboard access, so the summary was not copied.");
+    }
   }
 
   /** Re-run a saved journey straight from its chip. */
@@ -1487,6 +1527,11 @@ export default function App() {
             {route && (
               <button type="button" className="secondary" onClick={() => void shareJourney()}>
                 {linkCopied ? "Link copied" : "share" in navigator ? "Share journey" : "Copy journey link"}
+              </button>
+            )}
+            {route && selectedRoute && (
+              <button type="button" className="secondary" onClick={() => void copyJourneySummary()}>
+                {summaryCopied ? "Summary copied" : "Copy trip summary"}
               </button>
             )}
             {currentPosition && (
