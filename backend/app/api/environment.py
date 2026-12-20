@@ -69,11 +69,12 @@ def parse_daylight(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def parse_hourly_rain(payload: dict[str, Any], hours: int = 12) -> list[dict[str, Any]]:
-    """Hourly forecast entries, keeping the provider's own probability values."""
+    """Hourly forecast entries, keeping the provider's own values."""
     hourly = payload.get("hourly") or {}
     times = hourly.get("time") or []
     probabilities = hourly.get("precipitation_probability") or []
     amounts = hourly.get("precipitation") or []
+    temperatures = hourly.get("temperature_2m") or []
     entries: list[dict[str, Any]] = []
     for index, timestamp in enumerate(times[:hours]):
         entries.append(
@@ -81,6 +82,7 @@ def parse_hourly_rain(payload: dict[str, Any], hours: int = 12) -> list[dict[str
                 "time": timestamp,
                 "probability": probabilities[index] if index < len(probabilities) else None,
                 "precipitation_mm": amounts[index] if index < len(amounts) else None,
+                "temperature_c": temperatures[index] if index < len(temperatures) else None,
             }
         )
     if not entries:
@@ -179,7 +181,7 @@ async def rain_outlook(
         {
             "latitude": latitude,
             "longitude": longitude,
-            "hourly": "precipitation_probability,precipitation",
+            "hourly": "precipitation_probability,precipitation,temperature_2m",
             "forecast_days": 2,
             "timezone": EAST_AFRICA_TIME_ZONE,
         },

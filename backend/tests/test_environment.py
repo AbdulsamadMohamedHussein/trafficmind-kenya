@@ -72,11 +72,18 @@ def test_parse_hourly_rain_keeps_provider_values():
             "time": ["2026-12-19T15:00", "2026-12-19T16:00"],
             "precipitation_probability": [40, 65],
             "precipitation": [0.1, 1.4],
+            "temperature_2m": [25.4, 24.1],
         }
     }
     entries = parse_hourly_rain(payload, 12)
-    assert entries[0] == {"time": "2026-12-19T15:00", "probability": 40, "precipitation_mm": 0.1}
+    assert entries[0] == {
+        "time": "2026-12-19T15:00",
+        "probability": 40,
+        "precipitation_mm": 0.1,
+        "temperature_c": 25.4,
+    }
     assert entries[1]["probability"] == 65
+    assert entries[1]["temperature_c"] == 24.1
 
 
 def test_parse_hourly_rain_limits_to_requested_hours():

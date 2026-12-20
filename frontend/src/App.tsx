@@ -44,7 +44,7 @@ type DaylightResponse = {
   note: string;
 };
 type RainOutlookResponse = {
-  hours: { time: string; probability: number | null; precipitation_mm: number | null }[];
+  hours: { time: string; probability: number | null; precipitation_mm: number | null; temperature_c: number | null }[];
   source: string;
   note: string;
 };
@@ -1192,6 +1192,15 @@ export default function App() {
     .filter((hour) => hour.time >= eastAfricaHourStamp())
     .slice(0, 6);
 
+  // The forecast hour matching the estimated arrival, so the line describes
+  // the weather when you get there rather than the weather now.
+  const arrivalHourEntry = (() => {
+    if (!selectedRoute) return null;
+    const arrivalMinutes = eatMinutesOfDay(new Date(Date.now() + selectedRoute.duration_s * 1000));
+    const hourLabel = String(Math.floor(arrivalMinutes / 60)).padStart(2, "0");
+    return rainHours.find((hour) => hour.time.slice(11, 13) === hourLabel) ?? null;
+  })();
+
   // Only roads the provider actually measured get coloured; the rest stay
   // uncoloured rather than being painted with an assumption.
   const segmentColours: SegmentColour[] = (liveFlow?.segments ?? []).flatMap((flow) => {
@@ -2053,6 +2062,13 @@ export default function App() {
                 Open-Meteo hourly forecast for the destination, next six hours. Probability is a
                 forecast, not a radar reading of the street.
               </small>
+              {arrivalHourEntry && selectedRoute && (
+                <small className="rain-arrival">
+                  At your estimated arrival ({arrivalTimeLabel(selectedRoute.duration_s)} EAT):{" "}
+                  {formatNumber(arrivalHourEntry.temperature_c, "°C")} ·{" "}
+                  {arrivalHourEntry.probability === null ? "--" : `${arrivalHourEntry.probability}%`} chance of rain
+                </small>
+              )}
             </div>
           )}
           </div>
