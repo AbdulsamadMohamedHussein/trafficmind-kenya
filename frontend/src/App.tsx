@@ -586,6 +586,8 @@ export default function App() {
   type EssentialPlace = { id: number; name: string | null; category: string; km: number };
   /** Police stations, hospitals and embassies close to the chosen route. */
   const [routeEssentials, setRouteEssentials] = useState<EssentialPlace[]>([]);
+  /** Schools near the line, kept separate so they never crowd the essentials. */
+  const [routeSchools, setRouteSchools] = useState<EssentialPlace[]>([]);
   /** Nearest mapped police station and hospital anywhere in the route's box. */
   const [emergencyPlaces, setEmergencyPlaces] = useState<{
     police: EssentialPlace | null;
@@ -1401,6 +1403,7 @@ export default function App() {
     const line = selectedRoute?.geometry.coordinates;
     if (!line || line.length < 2) {
       setRouteEssentials([]);
+      setRouteSchools([]);
       setEmergencyPlaces({ police: null, hospital: null });
       return;
     }
@@ -1411,7 +1414,7 @@ export default function App() {
       west: Math.min(...longitudes).toFixed(5),
       north: Math.max(...latitudes).toFixed(5),
       east: Math.max(...longitudes).toFixed(5),
-      categories: "police,hospital,embassy",
+      categories: "police,hospital,embassy,school",
       limit: "120"
     });
     let cancelled = false;
@@ -1426,7 +1429,8 @@ export default function App() {
         const nearby = (data.places ?? [])
           .map((place) => ({ id: place.id, name: place.name, category: place.category, km: distanceToRouteKm(place.latitude, place.longitude, line) }))
           .sort((left, right) => left.km - right.km);
-        setRouteEssentials(nearby.filter((place) => place.km <= 0.8).slice(0, 4));
+        setRouteEssentials(nearby.filter((place) => place.category !== "school" && place.km <= 0.8).slice(0, 4));
+        setRouteSchools(nearby.filter((place) => place.category === "school" && place.km <= 1).slice(0, 3));
         // The emergency rows use the whole returned box, not the 800 m band:
         // in an emergency a hospital 2 km away is still the nearest one.
         setEmergencyPlaces({
@@ -1954,6 +1958,26 @@ export default function App() {
               <small className="essentials-note">
                 Within 800 m of this route, mapped by OpenStreetMap. A nearby police station or
                 hospital is a mapped place, not a live service status.
+              </small>
+            </div>
+          )}
+          {routeSchools.length > 0 && (
+            <div className="route-essentials route-schools">
+              <p className="eyebrow">SCHOOLS ON THIS ROUTE</p>
+              <div className="essentials-list">
+                {routeSchools.map((place) => (
+                  <div className="essential-row" key={`school-${place.id}`}>
+                    <strong>{place.name || "Mapped school"}</strong>
+                    <small>
+                      School ·{" "}
+                      {place.km < 0.08 ? "on the route" : `${place.km.toFixed(1)} km off the route`}
+                    </small>
+                  </div>
+                ))}
+              </div>
+              <small className="essentials-note">
+                Mapped schools within 1 km of the line, from OpenStreetMap. Opening hours, term
+                dates and whether children are present are not live data.
               </small>
             </div>
           )}
