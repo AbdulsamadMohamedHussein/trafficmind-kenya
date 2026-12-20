@@ -593,6 +593,11 @@ export default function App() {
     police: EssentialPlace | null;
     hospital: EssentialPlace | null;
   }>({ police: null, hospital: null });
+  /** Nearest mapped help to the device's live position, when tracking is on. */
+  const [nearbyNow, setNearbyNow] = useState<{
+    police: { name: string | null; km: number } | null;
+    hospital: { name: string | null; km: number } | null;
+  }>({ police: null, hospital: null });
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [summaryCopied, setSummaryCopied] = useState(false);
@@ -1446,6 +1451,55 @@ export default function App() {
     };
   }, [selectedRoute]);
 
+  // Nearest mapped police station and hospital to the live position. The key
+  // is rounded to about a kilometre so a moving pin does not refetch on every
+  // GPS update, while still following the vehicle across the city.
+  const positionKey = currentPosition
+    ? `${currentPosition.latitude.toFixed(2)}:${currentPosition.longitude.toFixed(2)}`
+    : "";
+  useEffect(() => {
+    if (!currentPosition) {
+      setNearbyNow({ police: null, hospital: null });
+      return;
+    }
+    const { latitude, longitude } = currentPosition;
+    const params = new URLSearchParams({
+      south: (latitude - 0.04).toFixed(5),
+      west: (longitude - 0.04).toFixed(5),
+      north: (latitude + 0.04).toFixed(5),
+      east: (longitude + 0.04).toFixed(5),
+      categories: "police,hospital",
+      limit: "20"
+    });
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/v1/landmarks?${params.toString()}`);
+        if (!response.ok) return;
+        const data = (await response.json()) as {
+          places: { id: number; name: string | null; category: string; latitude: number; longitude: number }[];
+        };
+        if (cancelled) return;
+        const ranked = (data.places ?? [])
+          .map((place) => ({
+            name: place.name,
+            category: place.category,
+            km: distanceKm(currentPosition, { latitude: place.latitude, longitude: place.longitude })
+          }))
+          .sort((left, right) => left.km - right.km);
+        setNearbyNow({
+          police: ranked.find((place) => place.category === "police") ?? null,
+          hospital: ranked.find((place) => place.category === "hospital") ?? null
+        });
+      } catch {
+        // The card stays hidden when the places API cannot be reached.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [positionKey]);
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -1582,6 +1636,24 @@ export default function App() {
                 Live position {currentPosition.latitude.toFixed(5)}, {currentPosition.longitude.toFixed(5)}
                 {tracking ? " · the route is recalculated as you move" : ""}
               </p>
+            )}
+            {currentPosition && (nearbyNow.police || nearbyNow.hospital) && (
+              <div className="nearby-now">
+                <p className="eyebrow">NEAR YOU NOW</p>
+                {nearbyNow.police && (
+                  <span>
+                    Police · {nearbyNow.police.name || "mapped station"} ·{" "}
+                    {nearbyNow.police.km.toFixed(1)} km
+                  </span>
+                )}
+                {nearbyNow.hospital && (
+                  <span>
+                    Hospital · {nearbyNow.hospital.name || "mapped hospital"} ·{" "}
+                    {nearbyNow.hospital.km.toFixed(1)} km
+                  </span>
+                )}
+                <small>Nearest mapped places to your device, from OpenStreetMap.</small>
+              </div>
             )}
             {geoError && <p className="error-message">{geoError}</p>}
           </div>

@@ -89,6 +89,10 @@ h2 { font-size: 20px; margin-bottom: 10px; }
 .emergency-card .essential-row small { color: #d7a3ad; }
 .emergency-note { display: block; margin-top: 2px; color: #d7a3ad; font-size: 10px; line-height: 1.55; }
 .emergency-note a { color: #ffd1d8; font-weight: 700; }
+/* Nearest help to the live position: two lines, no map interaction needed. */
+.nearby-now { display: grid; gap: 4px; margin-top: 10px; padding: 11px 13px; border-radius: 10px; background: #0a1d2a; border: 1px solid #1d394c; }
+.nearby-now span { font-size: 11px; color: #d8e6ee; line-height: 1.45; }
+.nearby-now small { font-size: 9.5px; color: #7f9daa; line-height: 1.45; }
 .journey-export { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: #0a1d2a; border: 1px solid #1d394c; }
 .export-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 .export-buttons button { width: auto; padding: 9px 13px; font-size: 11px; font-weight: 700; background: #0c1e2b; color: #8cd9c2; border: 1px solid #25516a; border-radius: 8px; }
