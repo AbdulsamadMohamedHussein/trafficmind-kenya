@@ -236,6 +236,24 @@ All backend settings are read from the root `.env`. Never commit it — it is gi
 
 **Keys belong on the server.** Only `VITE_API_BASE_URL` is a frontend variable, because every `VITE_*` value is compiled into the browser bundle. A TomTom or Google key placed there would be public.
 
+### Google Routes key, done safely
+
+Google routing is optional; without a key the app uses OSRM and says so. To enable traffic-aware ETAs:
+
+1. In Google Cloud, enable **Routes API** (not the legacy Directions API) and make sure billing is active.
+2. Create a key and restrict it twice: **API restriction → Routes API only**, **application restriction → IP addresses** with the server's public IP. Do not use HTTP-referrer restrictions; the backend calls Google, not the browser.
+3. Put it in the root `.env` as `GOOGLE_MAPS_API_KEY=…`, then restart the backend.
+4. Verify before trusting it:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m app.jobs.verify_google_routes
+```
+
+The check sends one small Nairobi request and names the cause of a 400/401/403/429 without printing the key. `GET /api/v1/health` also reports `google_routes_configured`, and a journey preview's `provider` flips from `osrm` to `google`.
+
+Set a budget alert and a quota cap in Google Cloud first: a traffic-aware route is a paid call, and a public URL can spend real money.
+
 ## API reference
 
 | Method | Path | Purpose |
