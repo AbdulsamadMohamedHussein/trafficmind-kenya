@@ -582,10 +582,15 @@ export default function App() {
   const [trafficHistory, setTrafficHistory] = useState<TrafficHistoryResponse | null>(null);
   const [flowMessage, setFlowMessage] = useState("");
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
+  /** A mapped place with its distance from the chosen route. */
+  type EssentialPlace = { id: number; name: string | null; category: string; km: number };
   /** Police stations, hospitals and embassies close to the chosen route. */
-  const [routeEssentials, setRouteEssentials] = useState<
-    { id: number; name: string | null; category: string; km: number }[]
-  >([]);
+  const [routeEssentials, setRouteEssentials] = useState<EssentialPlace[]>([]);
+  /** Nearest mapped police station and hospital anywhere in the route's box. */
+  const [emergencyPlaces, setEmergencyPlaces] = useState<{
+    police: EssentialPlace | null;
+    hospital: EssentialPlace | null;
+  }>({ police: null, hospital: null });
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [summaryCopied, setSummaryCopied] = useState(false);
@@ -1396,6 +1401,7 @@ export default function App() {
     const line = selectedRoute?.geometry.coordinates;
     if (!line || line.length < 2) {
       setRouteEssentials([]);
+      setEmergencyPlaces({ police: null, hospital: null });
       return;
     }
     const latitudes = line.map(([, latitude]) => latitude);
@@ -1417,13 +1423,16 @@ export default function App() {
           places: { id: number; name: string | null; category: string; latitude: number; longitude: number }[];
         };
         if (cancelled) return;
-        setRouteEssentials(
-          (data.places ?? [])
-            .map((place) => ({ id: place.id, name: place.name, category: place.category, km: distanceToRouteKm(place.latitude, place.longitude, line) }))
-            .filter((place) => place.km <= 0.8)
-            .sort((left, right) => left.km - right.km)
-            .slice(0, 4)
-        );
+        const nearby = (data.places ?? [])
+          .map((place) => ({ id: place.id, name: place.name, category: place.category, km: distanceToRouteKm(place.latitude, place.longitude, line) }))
+          .sort((left, right) => left.km - right.km);
+        setRouteEssentials(nearby.filter((place) => place.km <= 0.8).slice(0, 4));
+        // The emergency rows use the whole returned box, not the 800 m band:
+        // in an emergency a hospital 2 km away is still the nearest one.
+        setEmergencyPlaces({
+          police: nearby.find((place) => place.category === "police") ?? null,
+          hospital: nearby.find((place) => place.category === "hospital") ?? null
+        });
       } catch {
         // The card simply stays hidden if the places API is unreachable.
       }
@@ -1945,6 +1954,28 @@ export default function App() {
               <small className="essentials-note">
                 Within 800 m of this route, mapped by OpenStreetMap. A nearby police station or
                 hospital is a mapped place, not a live service status.
+              </small>
+            </div>
+          )}
+          {(emergencyPlaces.police || emergencyPlaces.hospital) && (
+            <div className="emergency-card">
+              <p className="eyebrow">IF YOU NEED HELP</p>
+              {emergencyPlaces.police && (
+                <div className="essential-row">
+                  <strong>{emergencyPlaces.police.name || "Mapped police station"}</strong>
+                  <small>Nearest police · {emergencyPlaces.police.km.toFixed(1)} km away</small>
+                </div>
+              )}
+              {emergencyPlaces.hospital && (
+                <div className="essential-row">
+                  <strong>{emergencyPlaces.hospital.name || "Mapped hospital"}</strong>
+                  <small>Nearest hospital · {emergencyPlaces.hospital.km.toFixed(1)} km away</small>
+                </div>
+              )}
+              <small className="emergency-note">
+                Kenya emergency lines: <a href="tel:999">999</a> or <a href="tel:112">112</a>. The
+                places above are the nearest OpenStreetMap records in this journey's area, not a
+                dispatch service.
               </small>
             </div>
           )}
