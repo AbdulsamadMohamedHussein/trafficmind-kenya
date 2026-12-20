@@ -102,6 +102,8 @@ type Props = {
   trafficOverlay: boolean;
   /** The basemap style to draw; the parent remounts the map when it changes. */
   styleUrl?: string;
+  /** Called when a landmark popup asks to route to that place. */
+  onUseDestination?: (name: string) => void;
 };
 
 const NAIROBI_CENTER: [number, number] = [36.8219, -1.2921];
@@ -194,7 +196,7 @@ const delayOnlyOpacity: ExpressionSpecification = [
 ];
 
 /** Interactive vector map styled like a modern navigation app — no API key required. */
-export default function OsmRouteMap({ origin, destination, routeCoordinates, alternativeRoutes, currentPosition, segmentColours, apiBaseUrl, trafficOverlay, styleUrl = DEFAULT_BASEMAP_STYLE_URL }: Props) {
+export default function OsmRouteMap({ origin, destination, routeCoordinates, alternativeRoutes, currentPosition, segmentColours, apiBaseUrl, trafficOverlay, styleUrl = DEFAULT_BASEMAP_STYLE_URL, onUseDestination }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const originMarkerRef = useRef<MapLibreMarker | null>(null);
@@ -225,6 +227,12 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
   // current bounding box and the categories actually switched on.
   const loadLandmarksRef = useRef<() => void>(() => {});
   const landmarkRequestRef = useRef(0);
+  // Popups are created inside the map's own effect, so the latest handler is
+  // kept in a ref rather than becoming a dependency that rebuilds every layer.
+  const useDestinationRef = useRef(onUseDestination);
+  useEffect(() => {
+    useDestinationRef.current = onUseDestination;
+  }, [onUseDestination]);
 
   /** Re-fit the view to the chosen journey, animated, like a map's re-center button. */
   function fitToRoute() {
@@ -381,10 +389,24 @@ export default function OsmRouteMap({ origin, destination, routeCoordinates, alt
     const openPopup = (event: { features?: { properties?: Record<string, unknown> }[]; lngLat: { lat: number; lng: number } }) => {
       const properties = event.features?.[0]?.properties ?? {};
       const category = String(properties.category ?? "") as LandmarkCategory;
-      new MapLibrePopup({ closeButton: false, offset: 10 })
+      const name = properties.name ? String(properties.name) : null;
+      const body = landmarkPopupBody(name, category);
+      const popup = new MapLibrePopup({ closeButton: false, offset: 10 })
         .setLngLat([event.lngLat.lng, event.lngLat.lat])
-        .setDOMContent(landmarkPopupBody(properties.name ? String(properties.name) : null, category))
+        .setDOMContent(body)
         .addTo(map);
+      // Routing needs a name to geocode; unnamed OSM features get no action.
+      if (name && useDestinationRef.current) {
+        const action = document.createElement("button");
+        action.type = "button";
+        action.className = "landmark-action";
+        action.textContent = "Route here";
+        action.addEventListener("click", () => {
+          useDestinationRef.current?.(name);
+          popup.remove();
+        });
+        body.append(action);
+      }
     };
 
     const ensureLayers = () => {

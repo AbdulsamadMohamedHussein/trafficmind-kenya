@@ -1662,6 +1662,20 @@ export default function App() {
               apiBaseUrl={API_BASE}
               trafficOverlay={Boolean(liveFlow)}
               styleUrl={`https://tiles.openfreemap.org/styles/${mapStyle}`}
+              onUseDestination={(name) => {
+                // The map clicked a mapped place; route to its name from the
+                // current start, and let geocoding fail loudly if it cannot.
+                setDestination(name);
+                if (!origin.trim()) {
+                  setError("Destination set from the map. Add a start point to analyze the journey.");
+                  return;
+                }
+                void runRouteSearch(undefined, {
+                  origin: origin.trim(),
+                  destination: name,
+                  stops: stops.map((stop) => stop.trim()).filter(Boolean)
+                });
+              }}
             />
           </Suspense>
           <p className="map-disclaimer">Map: OpenStreetMap data rendered by OpenFreeMap; the traffic shading is TomTom's live layer, served through this app so the key stays on the server. Without a TomTom key the route stays uncoloured instead of showing guessed congestion.</p>
