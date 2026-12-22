@@ -69,3 +69,21 @@ class SegmentPredictionRequest(BaseModel):
         default=None,
         description="ISO 8601 timestamp used for time-of-day features. Defaults to now.",
     )
+
+
+class RouteIncidentsRequest(BaseModel):
+    coordinates: list[list[float]] = Field(
+        default_factory=list,
+        max_length=5000,
+        description=(
+            "GeoJSON [longitude, latitude] pairs along the route. When empty the "
+            "request reports the whole Nairobi area instead of one journey."
+        ),
+    )
+    radius_m: float = Field(
+        default=400.0,
+        ge=50.0,
+        le=2000.0,
+        description="How close an incident must be to the route line to be reported",
+    )
+    limit: int = Field(default=8, ge=1, le=25, description="Most incidents to return")

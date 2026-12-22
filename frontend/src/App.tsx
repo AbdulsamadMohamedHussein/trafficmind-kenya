@@ -110,6 +110,34 @@ type TrafficHistoryRow = {
   data_source: string | null;
 };
 
+type IncidentItem = {
+  category: string;
+  group: "accident" | "jam" | "roadworks" | "lane_closed" | "closure" | "other";
+  description: string;
+  from: string | null;
+  to: string | null;
+  road_numbers: string[];
+  delay_minutes: number;
+  length_m: number;
+  magnitude: "unknown" | "minor" | "moderate" | "major";
+  latitude: number;
+  longitude: number;
+  /** Metres from the chosen route; only present when a route was sent. */
+  distance_m?: number;
+};
+
+type IncidentsResponse = {
+  provider: string;
+  observed_at: string;
+  mode: "route" | "city";
+  radius_m: number | null;
+  total_in_area: number;
+  counts: Record<string, number>;
+  matched: number | null;
+  incidents: IncidentItem[];
+  note: string;
+};
+
 type TrafficHistoryResponse = {
   count: number;
   window_hours: number;
@@ -563,6 +591,23 @@ const EPRA_FUEL_PRICES: Record<string, { petrol: number; diesel: number }> = {
 };
 type FuelType = "petrol" | "diesel";
 
+/**
+ * Tailpipe CO2 per litre of fuel, the standard planning factors used for
+ * combustion emissions. Like the consumption figure, this is an assumption
+ * applied to the router's distance, not a measurement of this car.
+ */
+const CO2_KG_PER_LITRE: Record<FuelType, number> = { petrol: 2.31, diesel: 2.68 };
+
+/** Provider incident groups, worded the way a Nairobi driver would say them. */
+const INCIDENT_GROUP_LABELS: Record<string, string> = {
+  accident: "Accidents",
+  jam: "Queuing traffic",
+  roadworks: "Road works",
+  lane_closed: "Lane closed",
+  closure: "Roads closed",
+  other: "Other"
+};
+
 export default function App() {
   const initialJourney = useRef(readJourneyFromUrl());
   const [origin, setOrigin] = useState(initialJourney.current?.origin ?? "Jomo Kenyatta International Airport, Nairobi");
@@ -580,6 +625,8 @@ export default function App() {
   const [liveFlow, setLiveFlow] = useState<LiveFlowResponse | null>(null);
   /** Readings the collection job has stored for this route in the last day. */
   const [trafficHistory, setTrafficHistory] = useState<TrafficHistoryResponse | null>(null);
+  /** TomTom incidents within a short walk of the chosen route. */
+  const [incidents, setIncidents] = useState<IncidentsResponse | null>(null);
   const [flowMessage, setFlowMessage] = useState("");
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   /** A mapped place with its distance from the chosen route. */
@@ -673,6 +720,7 @@ export default function App() {
         setSegmentPredictions(null);
         setLiveFlow(null);
         setTrafficHistory(null);
+        setIncidents(null);
         setFlowMessage("");
         setError("");
         return;
@@ -790,6 +838,7 @@ export default function App() {
     setSegmentPredictions(null);
     setLiveFlow(null);
     setTrafficHistory(null);
+    setIncidents(null);
     setFlowMessage("");
     setLastSegmentIds([]);
 
@@ -832,6 +881,21 @@ export default function App() {
       // The rain strip stays hidden if the forecast is unreachable.
     }
     if (geometry.length === 0) return;
+
+    // TomTom incidents within 400 m of the line. This is reported incidents
+    // only: a road with nothing listed may still be slow, so the card says so.
+    try {
+      const incidentResponse = await fetch(`${API_BASE}/api/v1/traffic/incidents`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ coordinates: geometry, radius_m: 400 })
+      });
+      if (incidentResponse.ok) {
+        setIncidents(await incidentResponse.json() as IncidentsResponse);
+      }
+    } catch {
+      // The card stays hidden when the incident feed is unreachable.
+    }
 
     const segmentsResponse = await fetch(`${API_BASE}/api/v1/routes/segments`, {
       method: "POST",
@@ -906,6 +970,7 @@ export default function App() {
     setSegmentPredictions(null);
     setLiveFlow(null);
     setTrafficHistory(null);
+    setIncidents(null);
     setFlowMessage("");
     // Where this route started, so a live-position update cannot immediately
     // request the same route again.
@@ -1005,20 +1070,30 @@ export default function App() {
 
   /**
    * A plain-text snapshot for WhatsApp or SMS: route, estimate, live bands,
-   * air quality, fuel and the link, with the same honesty as the screen.
+   * air quality, fuel and the link, with the same honesty as the screen. The
+   * copy button and the WhatsApp link both use this one text, so they cannot
+   * drift apart.
    */
-  async function copyJourneySummary() {
-    if (!route || !selectedRoute) return;
+  function journeySummaryText(): string {
+    if (!route || !selectedRoute) return "";
     const minutes = Math.round(selectedRoute.duration_s / 60);
     const trafficLine =
       flowSegments.length > 0
         ? `Live traffic: ${bandCounts.heavy} heavy, ${bandCounts.moderate} busy, ${bandCounts.light + bandCounts.free_flow} flowing of ${flowSegments.length} measured roads (TomTom, ${eatClock(liveFlow?.observed_at)} EAT)`
         : "Live traffic: not available for this journey";
+    const incidentLine =
+      incidents && incidents.mode === "route" && incidents.incidents.length > 0
+        ? `Reported on this route: ${incidents.incidents
+            .slice(0, 3)
+            .map((incident) => `${incident.category} near ${incident.from ?? "the route"}`)
+            .join("; ")} (TomTom)`
+        : "";
     const lines = [
       `TrafficMind Kenya — ${route.origin.name} → ${route.destination.name}`,
       `Route: ${(selectedRoute.distance_m / 1000).toFixed(1)} km, about ${minutes} min (router estimate)`,
       `Arrive about ${arrivalTimeLabel(selectedRoute.duration_s)} EAT if you leave now`,
       trafficLine,
+      incidentLine,
       airQuality
         ? `Air quality at destination: US AQI ${airQuality.us_aqi ?? "--"} (${airQuality.band}), modelled by CAMS`
         : "",
@@ -1026,8 +1101,14 @@ export default function App() {
       `Link: ${window.location.href}`,
       "Bands are live readings; places come from OpenStreetMap. Duration is a router estimate and can change."
     ].filter(Boolean);
+    return lines.join("\n");
+  }
+
+  async function copyJourneySummary() {
+    const summary = journeySummaryText();
+    if (!summary) return;
     try {
-      await navigator.clipboard.writeText(lines.join("\n"));
+      await navigator.clipboard.writeText(summary);
       setSummaryCopied(true);
       window.setTimeout(() => setSummaryCopied(false), 2500);
     } catch {
@@ -1197,6 +1278,13 @@ export default function App() {
   // EPRA sets one cap per town and fuel grade; the card shows which row it used.
   const fuelPricePerLitre = EPRA_FUEL_PRICES[fuelTown]?.[fuelType] ?? EPRA_FUEL_PRICES.Nairobi.petrol;
   const fuelLitres = selectedRoute ? (selectedRoute.distance_m / 1000) * (FUEL_LITRES_PER_100KM / 100) : 0;
+  const fuelCostKes = (distanceMetres: number) =>
+    Math.round((distanceMetres / 1000) * (FUEL_LITRES_PER_100KM / 100) * fuelPricePerLitre);
+
+  /** WhatsApp receives the same snapshot as the copy button, link included. */
+  const whatsappShareHref = route && selectedRoute
+    ? `https://wa.me/?text=${encodeURIComponent(journeySummaryText())}`
+    : "";
 
   // Only the hours still ahead, so a forecast fetched a while ago never shows
   // rain that has already passed.
@@ -1631,6 +1719,16 @@ export default function App() {
                 {summaryCopied ? "Summary copied" : "Copy trip summary"}
               </button>
             )}
+            {whatsappShareHref && (
+              <a
+                className="secondary button-link"
+                href={whatsappShareHref}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Send on WhatsApp
+              </a>
+            )}
             {currentPosition && (
               <p className="muted">
                 Live position {currentPosition.latitude.toFixed(5)}, {currentPosition.longitude.toFixed(5)}
@@ -1814,6 +1912,7 @@ export default function App() {
                     <small>
                       {(option.distance_m / 1000).toFixed(1)} km
                       {extraMinutes > 0 ? ` · +${extraMinutes} min` : " · fastest"}
+                      {" · "}KES {fuelCostKes(option.distance_m).toLocaleString("en-KE")}
                     </small>
                   </button>
                 );
@@ -1898,6 +1997,49 @@ export default function App() {
               <small>
                 Only from readings on this page: TomTom live flow and the Open-Meteo forecast along the
                 route. No reading, no warning.
+              </small>
+            </div>
+          )}
+          {incidents && incidents.mode === "route" && (
+            <div className="incident-card">
+              <p className="eyebrow">REPORTED ON THIS ROUTE <span className="demo-tag">TOMTOM</span></p>
+              {incidents.incidents.length > 0 ? (
+                <>
+                  <strong>
+                    {incidents.incidents.length} report{incidents.incidents.length === 1 ? "" : "s"} within{" "}
+                    {incidents.radius_m} m of this route
+                  </strong>
+                  <ul className="incident-list">
+                    {incidents.incidents.map((incident, index) => (
+                      <li
+                        key={`incident-${index}-${incident.category}-${incident.latitude}`}
+                        className={`incident-row group-${incident.group}`}
+                      >
+                        <span className="incident-badge">{INCIDENT_GROUP_LABELS[incident.group] ?? incident.category}</span>
+                        <span className="incident-where">
+                          {incident.from && incident.to ? `${incident.from} → ${incident.to}` : incident.description}
+                        </span>
+                        <span className="incident-detail">
+                          {[
+                            incident.delay_minutes > 0 ? `${incident.delay_minutes} min delay` : null,
+                            typeof incident.distance_m === "number" ? `${incident.distance_m} m off route` : null,
+                            incident.from && incident.to ? incident.description : null
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <strong>No incident is listed within {incidents.radius_m} m of this route right now.</strong>
+              )}
+              <small>
+                TomTom lists {incidents.total_in_area} incidents in this journey's area and
+                {" "}{incidents.matched ?? 0} near the line, read at {eatClock(incidents.observed_at)} EAT.
+                Only reported incidents appear here — a road with none listed can still be slow,
+                and the live colours above remain the source for how fast traffic actually moves.
               </small>
             </div>
           )}
@@ -2002,7 +2144,8 @@ export default function App() {
                   <strong>KES {Math.round(fuelLitres * fuelPricePerLitre).toLocaleString("en-KE")}</strong>
                   <small>
                     {fuelLitres.toFixed(1)} L at KSh {fuelPricePerLitre.toFixed(2)}/L for{" "}
-                    {(selectedRoute.distance_m / 1000).toFixed(1)} km, assuming {FUEL_LITRES_PER_100KM} L/100 km.
+                    {(selectedRoute.distance_m / 1000).toFixed(1)} km, assuming {FUEL_LITRES_PER_100KM} L/100 km
+                    · about {(fuelLitres * CO2_KG_PER_LITRE[fuelType]).toFixed(1)} kg CO₂.
                   </small>
                   <small>
                     Price is the EPRA maximum retail cap for {fuelTown}, {EPRA_PRICE_PERIOD}; town caps differ

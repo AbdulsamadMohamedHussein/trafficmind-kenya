@@ -112,6 +112,19 @@ h2 { font-size: 20px; margin-bottom: 10px; }
 .trip-warnings.alert-closure { background: #2f1a1c; border-color: #55302f; border-left-color: #ef4444; }
 .trip-warnings .warning-line { margin: 0; font-size: 11.5px; line-height: 1.5; color: #ffe6c7; }
 .trip-warnings small { color: #bda689; font-size: 10px; line-height: 1.5; }
+/* Reported incidents: provider data, so the badge names the report type. */
+.incident-card { display: grid; gap: 8px; padding: 14px 16px; margin: 14px 0 0; border-radius: 12px; background: #0a1d2a; border: 1px solid #1d394c; border-left: 3px solid #4f7cff; }
+.incident-card > strong { font-size: 15px; color: #eff8fa; line-height: 1.4; }
+.incident-card > small { font-size: 10px; line-height: 1.55; color: #7f9daa; }
+.incident-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.incident-row { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "badge where" ". detail"; gap: 3px 9px; padding: 9px 11px; border-radius: 9px; background: #0c2230; border: 1px solid #1d394c; }
+.incident-badge { grid-area: badge; align-self: center; padding: 3px 8px; border-radius: 999px; font-size: 9px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; background: #12303e; color: #a9d7e8; white-space: nowrap; }
+.incident-row.group-accident .incident-badge { background: #3a1418; color: #ffb4b4; }
+.incident-row.group-jam .incident-badge { background: #3a2510; color: #ffd39a; }
+.incident-row.group-roadworks .incident-badge { background: #2a2410; color: #ffe08a; }
+.incident-row.group-closure .incident-badge { background: #3a1414; color: #ff9c9c; }
+.incident-where { grid-area: where; font-size: 11.5px; color: #dbeaf2; line-height: 1.4; }
+.incident-detail { grid-area: detail; font-size: 10px; color: #8fb0bd; }
 .time-loss { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: #0a1d2a; border: 1px solid #1d394c; }
 .time-loss > strong { display: block; margin: 6px 0 10px; font-size: 15px; color: #eff8fa; line-height: 1.4; }
 .delay-list { display: grid; gap: 8px; }
@@ -274,6 +287,9 @@ button:disabled { opacity: .6; cursor: wait; }
 .error-message { background: #49272c; color: #ffd1d1; border-radius: 8px; padding: 12px; margin-top: 14px; font-size: 12px; }
 .live-position { margin-top: 14px; display: grid; gap: 8px; }
 .live-position .secondary { background: #0c1e2b; color: #8cd9c2; border: 1px solid #25516a; padding: 10px 12px; font-size: 12px; font-weight: 700; }
+/* The WhatsApp hand-off is a link, but it sits in the same row as the buttons. */
+.live-position .button-link { display: block; text-align: center; text-decoration: none; border-radius: 9px; }
+.live-position .button-link:hover { border-color: #20c99a; }
 .live-position .muted { margin: 0; font-size: 11px; }
 .weather-route { border-top: 1px solid #203b4c; margin-top: 16px; padding-top: 16px; }
 .road-route { border-top: 1px solid #203b4c; margin-top: 16px; padding-top: 16px; }
