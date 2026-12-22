@@ -1,10 +1,10 @@
 """RAG assistant.
 
 Retrieves the most relevant knowledge-base documents for a user question and
-composes a grounded answer. When no LLM API is configured, the assistant
-returns the retrieved passages and a template answer that explicitly cites
-each source. Plugging in an LLM later only requires replacing
-:func:`_generate_answer`.
+composes a grounded answer. With an ``OPENAI_API_KEY`` the answer is written by
+the model from those documents only; without one, or when the call fails, the
+template answer with its explicit citations is returned instead. The retrieval
+and citation pipeline is identical either way.
 """
 
 from __future__ import annotations
@@ -14,24 +14,24 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.services.knowledge import KnowledgeService, RetrievedDocument
+from app.services.llm import LLMError, generate_grounded_answer, llm_configured
 
 _knowledge_service = KnowledgeService()
 
 
-def _generate_answer(question: str, docs: list[RetrievedDocument]) -> str:
+def _template_answer(question: str, docs: list[RetrievedDocument]) -> str:
     """Compose a grounded answer from retrieved documents.
 
-    This is a template-based generator. An LLM can replace this function
-    while keeping the retrieval and citation pipeline unchanged.
+    This is the fallback: no model, no rewriting, every fact still attributed.
     """
     if not docs:
         return (
             "I could not find any relevant information in the knowledge base to "
             "answer this question."
         )
-    # Echo the question so the answer reads as a reply; an LLM-backed
-    # implementation would use it to condition generation.
+    # Echo the question so the answer reads as a reply.
     asked = question.strip()
     if len(asked) > 120:
         asked = asked[:117].rstrip() + "..."
@@ -44,14 +44,8 @@ def _generate_answer(question: str, docs: list[RetrievedDocument]) -> str:
     return "\n".join(lines)
 
 
-def ask(session: Session, question: str, top_k: int = 4) -> dict[str, Any]:
-    """Answer a question using retrieval-augmented generation.
-
-    Returns the generated answer and the list of cited sources.
-    """
-    docs = _knowledge_service.search(session, question, top_k=top_k)
-    answer = _generate_answer(question, docs)
-    sources = [
+def _sources(docs: list[RetrievedDocument]) -> list[dict[str, Any]]:
+    return [
         {
             "id": doc.id,
             "document_name": doc.document_name,
@@ -61,9 +55,48 @@ def ask(session: Session, question: str, top_k: int = 4) -> dict[str, Any]:
         }
         for doc in docs
     ]
+
+
+async def ask(session: Session, question: str, top_k: int = 4) -> dict[str, Any]:
+    """Answer a question using retrieval-augmented generation.
+
+    Returns the answer, the sources it cites, and whether a model wrote it.
+    """
+    docs = _knowledge_service.search(session, question, top_k=top_k)
+    sources = _sources(docs)
+
+    if docs and llm_configured(settings):
+        try:
+            answer, model = await generate_grounded_answer(question, docs, settings)
+            return {
+                "question": question,
+                "answer": answer,
+                "sources": sources,
+                "retrieval_count": len(docs),
+                "llm_used": True,
+                "model": model,
+                "disclaimer": (
+                    f"Written by {model} from the documents listed below and nothing else. "
+                    "Check the cited source before acting on a speed limit, fine or rule."
+                ),
+            }
+        except LLMError as exc:
+            return {
+                "question": question,
+                "answer": _template_answer(question, docs),
+                "sources": sources,
+                "retrieval_count": len(docs),
+                "llm_used": False,
+                "llm_error": str(exc),
+                "disclaimer": (
+                    "The language model was unavailable, so this answer is the retrieved "
+                    "documents themselves, quoted with their names."
+                ),
+            }
+
     return {
         "question": question,
-        "answer": answer,
+        "answer": _template_answer(question, docs),
         "sources": sources,
         "retrieval_count": len(docs),
         "llm_used": False,

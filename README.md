@@ -38,7 +38,7 @@ It is built around one rule: **never present data you do not have as if you had 
 - **Journey planning with live position.** Alternatives from your start point, arrival clock time in EAT (UTC+3), and optional browser geolocation tracking that re-routes from where the vehicle actually is once it has moved 200 m, at most once a minute. While tracking, a **NEAR YOU NOW** line names the nearest mapped police station and hospital to the device, refetched only when the position moves about a kilometre.
 - **Weather along the route.** Open-Meteo is sampled at the origin, along the geometry and at the destination, with a journey summary.
 - **Benchmark forecasts beside your route.** Gradient boosting, LSTM and STGCN speed forecasts are shown as `BENCHMARK DEMO`, because they are trained on US freeway data, not Kenyan observations.
-- **Grounded assistant.** Retrieval-augmented answers over local Kenyan road-safety documents, with the source list shown.
+- **Grounded assistant, with an honest fallback.** Retrieval picks the closest Kenyan road-safety documents, and when an `OPENAI_API_KEY` is configured the model writes the answer **from those documents only**, citing them as [1], [2] and refusing to answer beyond them. The source list is always shown. Without a key — or when the model call fails, including an account with no credits left — the assistant returns the retrieved passages quoted with their names and reports `llm_used: false` with the reason, so a model outage never turns into an uncited claim.
 - **No blank panels.** While a request is in flight the affected sections show skeletons instead of empty boxes or `--` tiles, and when a provider genuinely has nothing to say the page says so in plain language — "No OpenStreetMap road segments matched this route", "Weather could not be loaded for this journey", or the exact reason live colours are unavailable.
 - **Shareable journeys.** Every successful search is written to the URL as `?from=…&to=…`, so opening the link re-runs that journey and the back button steps between earlier trips. A `Copy journey link` button copies the current URL, and `Copy trip summary` copies a plain-text snapshot — route, estimate, live bands with their EAT reading time, reported incidents, air quality, fuel cost and the link — for WhatsApp or SMS. The same text is posted straight into a chat by `Send on WhatsApp`. No state lives only in memory.
 - **Home and Work shortcuts.** Two trips saved in the browser only; one click loads the commute, `Set` replaces it with the current form, and nothing is uploaded.
@@ -92,6 +92,7 @@ A free TomTom developer tier covers roughly 2,500 flow requests per day; one jou
 | Sunrise, sunset, hourly rain | Open-Meteo | Computed or forecast, not observed |
 | Fuel prices | EPRA regulated maximum retail caps, 15 Dec 2026 – 14 Jan 2027 | Real regulated prices; litres are a planning assumption |
 | Landmarks (police, hospitals, schools, …) | OpenStreetMap via Overpass, seeded into PostGIS | Real mapped places, not a live service status |
+| Assistant answers | OpenAI chat model reading the retrieved Kenyan documents, or those documents quoted directly | Generated text **only** from the cited sources; a missing key or a failed call falls back to the quotes |
 | Address search, geocoding | Photon (OpenStreetMap) and Nominatim | Real data |
 | Driving routes | OSRM demonstration server, or Google Routes API if a key is set | Provider estimates, traffic-aware only with Google |
 | Arrival clock time | Computed from the route duration in `Africa/Nairobi` | Arithmetic on a provider estimate |
@@ -232,7 +233,9 @@ All backend settings are read from the root `.env`. Never commit it — it is gi
 | `CORS_ORIGINS` | Yes | Origins allowed to call the API (development allows 5173 and 5174) |
 | `TOMTOM_API_KEY` | For colours | Enables `GET /traffic/flow`; without it the map stays uncoloured and reports why |
 | `GOOGLE_MAPS_API_KEY` | No | Switches routing to traffic-aware Google Routes |
-| `OPENAI_API_KEY`, `LLM_MODEL` | No | Upgrades the assistant from retrieval-only to generated answers |
+| `OPENAI_API_KEY` | No | Lets the assistant write answers; without it the retrieved documents are quoted instead |
+| `LLM_MODEL` | No | Chat model for the assistant, default `gpt-4.1-mini` |
+| `LLM_PROXY` | No | Proxy for the model call only, for networks where `api.openai.com` is not reachable directly |
 | `REDIS_URL` | No | Cache and queue backend |
 | `VITE_API_BASE_URL` | No | Frontend-only, in `frontend/.env`; defaults to `http://localhost:8000` |
 

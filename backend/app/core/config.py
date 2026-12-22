@@ -33,6 +33,10 @@ class Settings:
         self.tomtom_api_key: str = os.getenv("TOMTOM_API_KEY", "")
         self.openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
         self.llm_model: str = os.getenv("LLM_MODEL", "")
+        # Optional proxy for the model call: api.openai.com is unreachable on
+        # some networks, and the assistant must degrade to its cited template
+        # answer instead of failing the whole page when that happens.
+        self.llm_proxy: str = os.getenv("LLM_PROXY", "")
 
 
 settings = Settings()

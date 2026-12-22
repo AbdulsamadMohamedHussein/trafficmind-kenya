@@ -30,8 +30,8 @@ class IngestRequest(BaseModel):
 
 
 @router.post("/assistant/ask")
-def ask_question(request: AskRequest, session: Session = Depends(get_db)) -> dict[str, Any]:
-    return assistant.ask(session, request.question, top_k=request.top_k)
+async def ask_question(request: AskRequest, session: Session = Depends(get_db)) -> dict[str, Any]:
+    return await assistant.ask(session, request.question, top_k=request.top_k)
 
 
 @router.post("/assistant/documents")
